@@ -607,6 +607,7 @@ dependencies = [
  "nekor-aal-cache",
  "nekor-aal-feature",
  "nekor-bitwise",
+ "tokel",
 ]
 
 [[package]]
