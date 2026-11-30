@@ -27,5 +27,8 @@ workspace = true
 [dependencies.nekor-aal-agnostic]
 workspace = true
 
+[dependencies.tokel]
+workspace = true
+
 [lints]
 workspace = true

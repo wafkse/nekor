@@ -124,4 +124,132 @@
 //! At the moment, this is currently modeled for `x86-64`, but this seems achievable on other
 //! ISAs without much change.
 
-// TODO: Implement this SHIT
+use core::arch;
+
+/// A trait that represents a jumpout excursion.
+///
+/// See the top-level [`module documentation`] for an introduction into the jumpout model.
+///
+/// # Safety
+///
+/// As is the nature of this type, this requires a set of specific language-level, machine-level, or
+/// architectural preconditions to be satisfied. For usage of a specific [`Jumpout`] trait
+/// implementation to be sound, the downstream implementation can and must have its *SAFETY*
+/// requirements satisfied. Refer to the specific implementor for any additionally imposed
+/// *SAFETY* constraints.
+///
+/// However, this does not mean that this trait has no requirements, particularly about the
+/// [`Jumpout::here`] implementation:
+///
+/// - The [`Jumpout::here`] implementation must be `unsafe(naked)` (😳), as per `extern "custom"`
+///   ABI.
+///  "` program section.
+#[doc = concat!(' ', "- The [`Jumpout::here`] implementation must reside in the", ' ', '`', env!("KERNEL_PATCH_STORAGE_SECTION"), ".offset", '`', ' ', "program section.")]
+/// For instance:
+///
+/// ```rust,ignore
+/// #[unsafe(naked)]
+/// #[unsafe(link_section = concat!(env!("KERNEL_PATCH_STORAGE_SECTION"), ".offset"))]
+/// unsafe extern "custom" fn here() { arch::naked_asm!(...) }
+/// ```
+pub unsafe trait Jumpout<const ID: u128> {
+    /// Emits the jumpout excursion.
+    ///
+    /// This associated function serves as an anchor for the excursion, rather
+    /// than as its actual architectural entry point. The excursion itself is
+    /// emitted independently through a `.pushsection` and `.popsection`
+    /// directive pair within the assembly implementation of this function.
+    ///
+    /// Similarly to [`Patch::patchsite`], this function contains a relative
+    /// pointer to the executable region that it is responsible for emitting.
+    ///
+    /// # Safety
+    ///
+    /// This associated function must never be called.
+    ///
+    /// The excursion must define its corresponding Forward Edge and, upon
+    /// normal completion, transfer control through its corresponding Backward
+    /// Edge.
+    ///
+    /// As no conventional calling convention is imposed upon the excursion,
+    /// the implementor must establish and document the architectural
+    /// preconditions and postconditions of the excursion, including any
+    /// architectural state that it may clobber.
+    ///
+    /// All alternative implementations of the excursion must uphold this
+    /// contract, irrespective of how they are selected or substituted.
+    ///
+    /// # Implementation Template
+    ///
+    /// The following is an implementation template for `x86-64` targets.
+    /// The contents of the excursion, including any hotpatchable instructions,
+    /// are left to the discretion of the implementor.
+    ///
+    /// ```rust,ignore
+    /// #[unsafe(link_section = concat!(
+    ///     env!("KERNEL_PATCH_STORAGE_SECTION"),
+    ///     ".jumpout.offset"
+    /// ))]
+    /// #[unsafe(naked)]
+    /// unsafe extern "custom" fn here() {
+    ///     use core::{ffi, mem};
+    ///     use nekor_aal_agnostic::rel_ptr::RelPtrMut;
+    ///
+    ///     macro_rules! forward {
+    ///         () => {
+    ///             concat!(
+    ///                 env!("KERNEL_PATCH_PATCHSITE_SYMBOL"),
+    ///                 "_{type_symbol}_{jumpout_id}_jumpout_forward"
+    ///             )
+    ///         };
+    ///     }
+    ///
+    ///     macro_rules! backward {
+    ///         () => {
+    ///             concat!(
+    ///                 env!("KERNEL_PATCH_PATCHSITE_SYMBOL"),
+    ///                 "_{type_symbol}_{jumpout_id}_jumpout_backward"
+    ///             )
+    ///         };
+    ///     }
+    ///
+    ///     arch::naked_asm!(
+    ///         ".balign {pointer_alignment}",
+    ///         ".{pointer_size}byte 2f - .",
+    ///
+    ///         concat!(
+    ///             ".pushsection",
+    ///             ' ',
+    ///             env!("KERNEL_PATCH_STORAGE_SECTION"),
+    ///             ".jumpout, \"awx\", @progbits"
+    ///         ),
+    ///
+    ///         concat!(".global", ' ', forward!()),
+    ///         concat!(".hidden", ' ', forward!()),
+    ///         concat!(".type", ' ', forward!(), ',', "@function"),
+    ///
+    ///         "2:",
+    ///         concat!(forward!(), ':'),
+    ///
+    ///         // NOTE: The body of the excursion goes here.
+    ///
+    ///         concat!("jmp", ' ', backward!()),
+    ///
+    ///         concat!(".size", ' ', forward!(), ',', ' ', ". - ", forward!()),
+    ///
+    ///         ".popsection",
+    ///
+    ///         pointer_alignment = const mem::align_of::<RelPtrMut<ffi::c_void>>(),
+    ///         pointer_size = const mem::size_of::<RelPtrMut<ffi::c_void>>(),
+    ///
+    ///         type_symbol = sym core::any::TypeId::of::<Self>,
+    ///         jumpout_id = const ID,
+    ///
+    ///         options(att_syntax)
+    ///     );
+    /// }
+    /// ```
+    // #[unsafe(naked)]
+    // #[unsafe(link_section = concat!(env!("KERNEL_PATCH_STORAGE_SECTION"), ".offset"))]
+    unsafe extern "custom" fn here();
+}
