@@ -46,48 +46,14 @@ pub type GprVal64Mut<'a> = <GprVal64<'a> as Counterpart>::Mut;
 // register image remains representable.
 pub struct Gpr(u64);
 
-/// The 64-bit instruction pointer register.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash)]
-#[repr(transparent)]
-// NOTE(invariant): The private scalar preserves RIP identity while every `u64` register image
-// remains representable.
-pub struct Rip(u64);
-
-impl Rip {
-    /// Encode a native x86-64 address in the register image.
-    #[inline]
-    #[must_use]
-    pub fn address(address: usize) -> Self {
-        let address = u64::try_from(address).expect("an x86-64 address fits a 64-bit register");
-
-        Self::new(address)
-    }
-
-    /// Creates an instruction pointer from its register image.
-    #[inline]
-    #[must_use]
-    pub const fn new(target_value: u64) -> Self {
-        Self(target_value)
-    }
-
-    /// Returns the instruction pointer register image.
-    #[inline]
-    #[must_use]
-    pub const fn unwrap(self) -> u64 {
-        let Self(target_value) = self;
-
-        target_value
-    }
-}
-
 impl Gpr {
     /// Encode a native x86-64 address in the register image.
     #[inline]
     #[must_use]
-    pub fn address(address: usize) -> Self {
-        let address = u64::try_from(address).expect("an x86-64 address fits a 64-bit register");
+    pub fn address(target_address: usize) -> Self {
+        let target_value = u64::try_from(target_address).expect("an x86-64 address fits a 64-bit register");
 
-        Self::new(address)
+        Self::new(target_value)
     }
 
     /// Creates a general-purpose register from its architectural
@@ -195,6 +161,40 @@ impl Gpr {
         let &mut Self(ref mut target_value) = self;
 
         GprVal64Mut::wrap(target_value)
+    }
+}
+
+/// The 64-bit instruction pointer register.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash)]
+#[repr(transparent)]
+// NOTE(invariant): The private scalar preserves RIP identity while every `u64` register image
+// remains representable.
+pub struct Rip(u64);
+
+impl Rip {
+    /// Encode a native x86-64 address in the register image.
+    #[inline]
+    #[must_use]
+    pub fn address(address: usize) -> Self {
+        let address = u64::try_from(address).expect("an x86-64 address fits a 64-bit register");
+
+        Self::new(address)
+    }
+
+    /// Creates an instruction pointer from its register image.
+    #[inline]
+    #[must_use]
+    pub const fn new(target_value: u64) -> Self {
+        Self(target_value)
+    }
+
+    /// Returns the instruction pointer register image.
+    #[inline]
+    #[must_use]
+    pub const fn unwrap(self) -> u64 {
+        let Self(target_value) = self;
+
+        target_value
     }
 }
 
