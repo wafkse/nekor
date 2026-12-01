@@ -7,22 +7,22 @@ use nekor_bitwise::prelude::{Bit, Counterpart, Field, State};
 use zerocopy::{FromBytes, Immutable, IntoBytes, KnownLayout, Unalign, Unaligned};
 
 /// The significand portion of an x87 register image.
-pub type Significand = Partitioned<0, 63, u128>;
+pub type StiSignificand = Partitioned<0, 63, u128>;
 
 /// The exponent and sign portion of an x87 register image.
-pub type SignExponent = Partitioned<64, 79, u128>;
+pub type StiSignExponent = Partitioned<64, 79, u128>;
 
 /// The biased exponent in the upper register portion.
-pub type Exponent<'a> = Field<'a, 0, 14, u16>;
+pub type StiExponent<'a> = Field<'a, 0, 14, u16>;
 
 /// The sign bit in the upper register portion.
-pub type Sign<'a> = Bit<'a, u16, 15>;
+pub type StiSign<'a> = Bit<'a, u16, 15>;
 
 /// Mutable counterpart of [`Exponent`].
-pub type ExponentMut<'a> = <Exponent<'a> as Counterpart>::Mut;
+pub type StiExponentMut<'a> = <StiExponent<'a> as Counterpart>::Mut;
 
 /// Mutable counterpart of [`Sign`].
-pub type SignMut<'a> = <Sign<'a> as Counterpart>::Mut;
+pub type StiSignMut<'a> = <StiSign<'a> as Counterpart>::Mut;
 
 /// An 80-bit x87 register image with byte alignment and no save-slot padding.
 ///
@@ -30,13 +30,13 @@ pub type SignMut<'a> = <Sign<'a> as Counterpart>::Mut;
 #[derive(Clone, Copy, FromBytes, IntoBytes, Immutable, KnownLayout, Unaligned)]
 #[repr(C)]
 // NOTE(invariant): None.
-pub struct Sti(Unalign<Significand>, Unalign<SignExponent>);
+pub struct Sti(Unalign<StiSignificand>, Unalign<StiSignExponent>);
 
 impl Sti {
     /// Construct a register image from its architectural portions.
     #[inline]
     #[must_use]
-    pub const fn new(significand: Significand, sign_exponent: SignExponent) -> Self {
+    pub const fn new(significand: StiSignificand, sign_exponent: StiSignExponent) -> Self {
         let significand = Unalign::new(significand);
         let sign_exponent = Unalign::new(sign_exponent);
 
@@ -46,7 +46,7 @@ impl Sti {
     /// Read the significand without requiring aligned backing.
     #[inline]
     #[must_use]
-    pub const fn significand(&self) -> Significand {
+    pub const fn significand(&self) -> StiSignificand {
         let &Self(target_value, ..) = self;
 
         target_value.into_inner()
@@ -54,7 +54,7 @@ impl Sti {
 
     /// Mutably borrow the byte-aligned significand storage.
     #[inline]
-    pub const fn significand_mut(&mut self) -> &mut Unalign<Significand> {
+    pub const fn significand_mut(&mut self) -> &mut Unalign<StiSignificand> {
         let Self(target_value, ..) = self;
 
         target_value
@@ -63,7 +63,7 @@ impl Sti {
     /// Read the exponent and sign without requiring aligned backing.
     #[inline]
     #[must_use]
-    pub const fn sign_exponent(&self) -> SignExponent {
+    pub const fn sign_exponent(&self) -> StiSignExponent {
         let &Self(.., target_value) = self;
 
         target_value.into_inner()
@@ -71,7 +71,7 @@ impl Sti {
 
     /// Mutably borrow the byte-aligned exponent and sign storage.
     #[inline]
-    pub const fn sign_exponent_mut(&mut self) -> &mut Unalign<SignExponent> {
+    pub const fn sign_exponent_mut(&mut self) -> &mut Unalign<StiSignExponent> {
         let Self(.., target_value) = self;
 
         target_value
@@ -83,7 +83,7 @@ impl Sti {
     pub const fn exponent(&self) -> u16 {
         let target_value = self.sign_exponent();
 
-        Exponent::wrap(target_value.value()).const_value()
+        StiExponent::wrap(target_value.value()).const_value()
     }
 
     /// Sign bit.
@@ -92,7 +92,7 @@ impl Sti {
     pub const fn sign(&self) -> State {
         let target_value = self.sign_exponent();
 
-        Sign::wrap(target_value.value()).const_state()
+        StiSign::wrap(target_value.value()).const_state()
     }
 }
 
@@ -123,17 +123,17 @@ mod tests {
     use nekor_bitwise::prelude::State;
     use zerocopy::{FromBytes, IntoBytes};
 
-    use crate::x86_64::register::x87::{ExponentMut, SignExponent, SignMut, Significand, Sti};
+    use crate::x86_64::register::x87::{Sti, StiExponentMut, StiSignExponent, StiSignMut, StiSignificand};
 
     #[test]
     fn architectural_register_has_no_save_slot_padding() {
-        let significand = Significand::raw(0x0123_4567_89ab_cdef);
-        let sign_exponent = SignExponent::raw(0);
+        let significand = StiSignificand::raw(0x0123_4567_89ab_cdef);
+        let sign_exponent = StiSignExponent::raw(0);
         let mut register = Sti::new(significand, sign_exponent);
 
         register.sign_exponent_mut().update(|target_value| {
-            ExponentMut::wrap(target_value.value_mut()).const_merge(0x2345);
-            SignMut::wrap(target_value.value_mut()).const_set(State::Set);
+            StiExponentMut::wrap(target_value.value_mut()).const_merge(0x2345);
+            StiSignMut::wrap(target_value.value_mut()).const_set(State::Set);
         });
 
         assert_eq!(mem::size_of::<Sti>(), 10);
