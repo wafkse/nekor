@@ -4,8 +4,7 @@ use core::{cell::UnsafeCell, num::NonZero};
 
 use nekor_domain::{
     domain::arbitrary::Tiable,
-    prelude::Arbitrary,
-    zeroed::{Zeroable, Zeroed},
+    prelude::{Arbitrary, Zeroable, Zeroed},
 };
 
 /// An allocated processor stack.
