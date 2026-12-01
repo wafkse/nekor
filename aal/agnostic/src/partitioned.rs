@@ -4,10 +4,6 @@ use nekor_bitwise::prelude::Extract;
 use zerocopy::{FromBytes, Immutable, IntoBytes, KnownLayout};
 
 /// The `N..=M` portion of an integer, stored in [`Extract::Output`].
-///
-/// [`Self::away`] extracts that portion from a source integer, and [`Self::merge`] writes it
-/// back into the corresponding bits of another integer. The transparent layout permits
-/// structures to store split fields in their individual integer sizes.
 #[derive(Clone, Copy, FromBytes, IntoBytes, Immutable, KnownLayout)]
 #[repr(transparent)]
 // NOTE(invariant): None.
