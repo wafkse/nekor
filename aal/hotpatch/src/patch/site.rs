@@ -4,8 +4,10 @@
 use core::sync::atomic::AtomicU64;
 use core::{arch, convert, ffi, hint::unreachable_unchecked, marker, mem, pin::Pin, ptr, sync::atomic::Ordering};
 
-use nekor_bitwise::prelude::{Counterpart, Field};
-
+#[cfg(any(target_arch = "x86", target_arch = "x86_64"))]
+use crate::arch::x86::JmpRel32Mut;
+#[cfg(any(target_arch = "x86", target_arch = "x86_64"))]
+pub use crate::arch::x86::{Diversion, X86};
 use crate::patch::{
     choose::Chosen,
     delegate::{self, Delegated, Delegator, Eventual},
@@ -26,71 +28,6 @@ type StaticPatchsite<D> = Pin<&'static PatchsiteFor<D>>;
 
 /// The identity function type used to reserve patchsite storage.
 type PatchIdentity<D, I, O> = fn() -> (D, I, O);
-
-/// The architecture-specific diversion instruction used for detours to a
-/// [`Delegated`] implementation.
-#[derive(Debug, Hash)]
-#[repr(transparent)]
-// NOTE(invariant): The word contains the architecture-specific diversion instruction image.
-pub struct Diversion(
-    /// NOTE(x86): We use `jmp rel32` in `IA-32{,e}`, which is 5-bytes in size.
-    #[cfg(any(target_arch = "x86", target_arch = "x86_64"))]
-    u64,
-);
-
-/// An uninhabited enum to serve as a namespace for `x86{,-64}`-specific
-/// constants.
-#[cfg(any(target_arch = "x86", target_arch = "x86_64"))]
-pub enum X86 {
-    /// An impossible marker variant. `X86` is used only as a namespace.
-    __Variant(convert::Infallible),
-}
-
-#[cfg(any(target_arch = "x86", target_arch = "x86_64"))]
-impl X86 {
-    /// The end bit index for the 32-bit relative immediate operand of a `jmp
-    /// rel32` instruction.
-    const JMP_REL32_OPERAND_END: usize = Self::JMP_REL32_OPERAND_START + u32::BITS as usize - 1;
-    /// The start bit index for the 32-bit relative immediate operand of a `jmp
-    /// rel32` instruction.
-    const JMP_REL32_OPERAND_START: usize = mem::size_of_val(&Self::OPCODE_JMP_REL32) * u8::BITS as usize;
-    /// The associated template instruction for the `x86` architecture.
-    ///
-    /// This is to be used with the [`JmpRel32`] type.
-    const JMP_REL32_UD2_NOP_TEMPLATE: u64 = (Self::OPCODE_NOP as u64)
-        << (u8::BITS as usize * (Self::MNEMONIC_JMP_REL32_SIZE + mem::size_of::<u16>()))
-        | (Self::OPCODE_UD2 as u64) << (u8::BITS as usize * Self::MNEMONIC_JMP_REL32_SIZE)
-        | (Self::OPCODE_JMP_REL32 as u64);
-    /// The size of a full `jmp rel32` instruction mnemonic.
-    const MNEMONIC_JMP_REL32_SIZE: usize = mem::size_of_val(&Self::OPCODE_JMP_REL32) + mem::size_of::<u32>();
-    /// The Operation Code for the `x86` `int3` instruction mnemonic.
-    ///
-    /// Reference: <https://www.felixcloutier.com/x86/intn:into:int3:int1>
-    const OPCODE_INT3: u8 = 0xCC;
-    /// The Operation Code for the `x86` `jmp rel32` instruction mnemonic.
-    ///
-    /// Reference: <https://www.felixcloutier.com/x86/jmp>
-    const OPCODE_JMP_REL32: u8 = 0xE9;
-    /// The Operation Code for the `x86` `nop` instruction mnemonic.
-    ///
-    /// Reference: <https://www.felixcloutier.com/x86/nop>
-    const OPCODE_NOP: u8 = 0x90;
-    /// The Operation Code for the `x86` `ud2` instruction mnemonic.
-    ///
-    /// This resides in the non-default `0F` extended Operation Code map.
-    ///
-    /// Reference: <https://www.felixcloutier.com/x86/ud>
-    const OPCODE_UD2: u16 = 0x0B0F;
-}
-
-/// The [`Field`] for the 32-bit relative immediate operand of a
-/// `jmp rel32` instruction.
-#[cfg(any(target_arch = "x86", target_arch = "x86_64"))]
-type JmpRel32<'a> = Field<'a, { X86::JMP_REL32_OPERAND_START }, { X86::JMP_REL32_OPERAND_END }, u64, u32>;
-
-/// The mutable counterpart to [`JmpRel32`].
-#[cfg(any(target_arch = "x86", target_arch = "x86_64"))]
-type JmpRel32Mut<'a> = <JmpRel32<'a> as Counterpart>::Mut;
 
 /// A template of the diversion instruction required for the establishment of a
 /// [`Delegated`] implementation.

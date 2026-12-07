@@ -9,10 +9,10 @@
 //! transfers control to a dynamically selected implementation through a hotpatchable diversion.
 //!
 //! This is fine for cases where the used ABI is well-known and stable (which is the case of the
-//! System V ABI), however, this may prove to be needlessly difficult in cases where the context
-//! where use of hotpatching is being done during low-level and even assembly-level implementations,
-//! particularly when constrained in the architectural registers available, as each delegate
-//! nominally requires the System V ABI.
+//! System V ABI), however, this may prove to be needlessly difficult in cases where use of
+//! hotpatching is done during low-level and even assembly-level implementations, particularly when
+//! constrained in the architectural registers available, as each delegate nominally requires the
+//! System V ABI.
 //!
 //! This is important, as we'd like to isolate the patchzones from other regular kernel code, so
 //! that it can be kept immutable, as well as avoiding the potential issues with rewriting more than
@@ -25,20 +25,16 @@
 //! work, but without modifying principal kernel text directly. But, instead of patching the code
 //! inplace, the code is forced to take a little "excursion" towards a patchsite. Fun, right?
 //!
-//! This is done via two symbols, and each hotpatchable site is explicitly selected:
+//! Each jumpout has two symbols. Both use the configured patchsite prefix, the
+//! implementation's `type_symbol`, and its unsigned `jumpout_id`.
 //!
-//! - The "Forward Edge" symbol: ".nekor.patch.jumpout.forward.{ID}", where `ID` is an unique
-//!   unsigned integer, identifying the specific patchzone for this jumpout excursion.
-//!
-//! - The "Backward Edge" symbol: ".nekor.patch.jumpout.backward.{ID}", where ID conveys the same as
-//!   aforementioned, identifying where to come back from the jumpout sequence.
+//! - The forward edge ends in `_jumpout_forward` and enters the patchzone.
+//! - The backward edge ends in `_jumpout_backward` and resumes the caller.
 //!
 //! These two symbols need not to live on the same program section (a forward edge can live in a
 //! patchzone symbol, and a backward edge in any Nekor Kernel Text section), but they may live
-//! across widely different program segments (within the in-use code model, that is. E.g., take the
-//! small code model on `x86-64`, where a `jmp rel32` can jump to any appropiately placed symbol, or
-//! in an APX-enabled processor with 64-bit absolute `jmpabs`, where it may jump to anywhere on the
-//! address space)
+//! across program segments within the range of the selected branch instruction. On x86-64, a
+//! direct relative branch can reach a symbol within the signed 32-bit displacement range.
 //!
 //! An important distinction is that neither of these edges is, by
 //! itself, subject to hotpatching. They establish the immutable
@@ -63,11 +59,11 @@
 //! ```asm
 //!     ; Somewhere in regular, immutable Nekor Kernel Text.
 //!
-//!     jmp .nekor.patch.jumpout.forward.42
+//!     jmp __nekor_patch_context_42_jumpout_forward
 //!
-//!     .global .nekor.patch.jumpout.backward.42
-//!     .hidden .nekor.patch.jumpout.backward.42
-//! .nekor.patch.jumpout.backward.42:
+//!     .global __nekor_patch_context_42_jumpout_backward
+//!     .hidden __nekor_patch_context_42_jumpout_backward
+//! __nekor_patch_context_42_jumpout_backward:
 //!
 //!     ; Carry on with the context switch.
 //! ```
@@ -76,9 +72,9 @@
 //! end of the excursion:
 //!
 //! ```asm
-//!     .global .nekor.patch.jumpout.forward.42
-//!     .hidden .nekor.patch.jumpout.forward.42
-//! .nekor.patch.jumpout.forward.42:
+//!     .global __nekor_patch_context_42_jumpout_forward
+//!     .hidden __nekor_patch_context_42_jumpout_forward
+//! __nekor_patch_context_42_jumpout_forward:
 //!
 //!     mov ecx, 0xc0000100
 //!     rdmsr
@@ -86,19 +82,19 @@
 //!     mov [rdi + 8], eax
 //!     mov [rdi + 12], edx
 //!
-//!     jmp .nekor.patch.jumpout.backward.42
+//!     jmp __nekor_patch_context_42_jumpout_backward
 //! ```
 //!
 //! If FSGSBASE is available and enabled, we may instead arrange for the
 //! patchzone to contain the following implementation:
 //!
 //! ```asm
-//! .nekor.patch.jumpout.forward.42:
+//! __nekor_patch_context_42_jumpout_forward:
 //!
 //!     rdfsbase rax
 //!     mov [rdi + 8], rax
 //!
-//!     jmp .nekor.patch.jumpout.backward.42
+//!     jmp __nekor_patch_context_42_jumpout_backward
 //! ```
 //!
 //! Notice what we haven't done here:
@@ -124,7 +120,11 @@
 //! At the moment, this is currently modeled for `x86-64`, but this seems achievable on other
 //! ISAs without much change.
 
-use core::arch;
+use core::ffi;
+
+use nekor_aal_agnostic::rel_ptr::RelPtrMut;
+
+pub mod alternative;
 
 /// A trait that represents a jumpout excursion.
 ///
@@ -143,13 +143,12 @@ use core::arch;
 ///
 /// - The [`Jumpout::here`] implementation must be `unsafe(naked)` (😳), as per `extern "custom"`
 ///   ABI.
-///  "` program section.
-#[doc = concat!(' ', "- The [`Jumpout::here`] implementation must reside in the", ' ', '`', env!("KERNEL_PATCH_STORAGE_SECTION"), ".offset", '`', ' ', "program section.")]
+#[doc = concat!(' ', "- The [`Jumpout::here`] implementation must reside in the", ' ', '`', env!("KERNEL_PATCH_STORAGE_SECTION"), ".jumpout.offset", '`', ' ', "program section.")]
 /// For instance:
 ///
 /// ```rust,ignore
 /// #[unsafe(naked)]
-/// #[unsafe(link_section = concat!(env!("KERNEL_PATCH_STORAGE_SECTION"), ".offset"))]
+/// #[unsafe(link_section = concat!(env!("KERNEL_PATCH_STORAGE_SECTION"), ".jumpout.offset"))]
 /// unsafe extern "custom" fn here() { arch::naked_asm!(...) }
 /// ```
 pub unsafe trait Jumpout<const ID: u128> {
@@ -160,8 +159,8 @@ pub unsafe trait Jumpout<const ID: u128> {
     /// emitted independently through a `.pushsection` and `.popsection`
     /// directive pair within the assembly implementation of this function.
     ///
-    /// Similarly to [`Patch::patchsite`], this function contains a relative
-    /// pointer to the executable region that it is responsible for emitting.
+    /// Similarly to [`Patch::patchsite`](super::site::Patch::patchsite), this function contains a
+    /// relative pointer to the executable region that it is responsible for emitting.
     ///
     /// # Safety
     ///
@@ -181,9 +180,16 @@ pub unsafe trait Jumpout<const ID: u128> {
     ///
     /// # Implementation Template
     ///
-    /// The following is an implementation template for `x86-64` targets.
+    /// The following is an implementation template for x86-64.
     /// The contents of the excursion, including any hotpatchable instructions,
     /// are left to the discretion of the implementor.
+    /// Keep a reference to the anchor's address in linked code so the compiler
+    /// emits the excursion.
+    ///
+    /// Within this crate, the caller can use the `arch::x86_64::jumpout::edge` templates to jump to
+    /// the excursion with `forward::template!` and define its return label with
+    /// `backward::template!`. Both sites use the same `type_symbol` and
+    /// `jumpout_id` operands.
     ///
     /// ```rust,ignore
     /// #[unsafe(link_section = concat!(
@@ -192,26 +198,9 @@ pub unsafe trait Jumpout<const ID: u128> {
     /// ))]
     /// #[unsafe(naked)]
     /// unsafe extern "custom" fn here() {
-    ///     use core::{ffi, mem};
+    ///     use core::{arch, ffi, mem};
     ///     use nekor_aal_agnostic::rel_ptr::RelPtrMut;
-    ///
-    ///     macro_rules! forward {
-    ///         () => {
-    ///             concat!(
-    ///                 env!("KERNEL_PATCH_PATCHSITE_SYMBOL"),
-    ///                 "_{type_symbol}_{jumpout_id}_jumpout_forward"
-    ///             )
-    ///         };
-    ///     }
-    ///
-    ///     macro_rules! backward {
-    ///         () => {
-    ///             concat!(
-    ///                 env!("KERNEL_PATCH_PATCHSITE_SYMBOL"),
-    ///                 "_{type_symbol}_{jumpout_id}_jumpout_backward"
-    ///             )
-    ///         };
-    ///     }
+    ///     use crate::arch::x86_64::jumpout::edge::{backward, forward};
     ///
     ///     arch::naked_asm!(
     ///         ".balign {pointer_alignment}",
@@ -224,18 +213,18 @@ pub unsafe trait Jumpout<const ID: u128> {
     ///             ".jumpout, \"awx\", @progbits"
     ///         ),
     ///
-    ///         concat!(".global", ' ', forward!()),
-    ///         concat!(".hidden", ' ', forward!()),
-    ///         concat!(".type", ' ', forward!(), ',', "@function"),
+    ///         forward::template!(.global),
+    ///         forward::template!(.hidden),
+    ///         forward::template!(.type),
     ///
     ///         "2:",
-    ///         concat!(forward!(), ':'),
+    ///         forward::template!(:),
     ///
     ///         // NOTE: The body of the excursion goes here.
     ///
-    ///         concat!("jmp", ' ', backward!()),
+    ///         backward::template!(branch),
     ///
-    ///         concat!(".size", ' ', forward!(), ',', ' ', ". - ", forward!()),
+    ///         forward::template!(.size),
     ///
     ///         ".popsection",
     ///
@@ -250,6 +239,21 @@ pub unsafe trait Jumpout<const ID: u128> {
     /// }
     /// ```
     // #[unsafe(naked)]
-    // #[unsafe(link_section = concat!(env!("KERNEL_PATCH_STORAGE_SECTION"), ".offset"))]
+    // #[unsafe(link_section = concat!(env!("KERNEL_PATCH_STORAGE_SECTION"), ".jumpout.offset"))]
     unsafe extern "custom" fn here();
 }
+
+/// The machine-byte record at a plain jumpout anchor.
+///
+/// # Layout
+///
+/// At the first pointer-aligned address at or after [`Jumpout::here`], the assembler
+/// emits one native-width signed displacement, with no trailing fields. The displacement
+/// is relative to the address of the displacement itself and names the patchzone base.
+/// The forward label is in the executable patchzone. Assembly callers jump to that
+/// label directly.
+#[repr(C)]
+pub struct Anchor(
+    /// The relative pointer to the patchzone base.
+    pub RelPtrMut<ffi::c_void>,
+);
