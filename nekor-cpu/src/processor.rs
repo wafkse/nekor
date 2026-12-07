@@ -5,7 +5,7 @@ use core::{
 };
 
 use nekor_aal::local::prelude::Area;
-use nekor_domain::zeroed::{Zeroable, Zeroed};
+use nekor_domain::prelude::{Zeroable, Zeroed};
 
 use crate::{domain::Cpu, limit::Cores};
 

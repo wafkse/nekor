@@ -6,7 +6,7 @@ use core::{
 };
 
 use nekor_aal::cache::prelude::CachePadded;
-use nekor_domain::zeroed::Zeroable;
+use nekor_domain::prelude::Zeroable;
 
 use crate::{limit::Cores, prelude::CoreId};
 

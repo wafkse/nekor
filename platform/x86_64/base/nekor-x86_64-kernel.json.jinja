@@ -6,16 +6,22 @@
   "llvm-target": "x86_64-unknown-none-elf",
   "data-layout": "e-m:e-p270:32:32-p271:32:32-p272:64:64-i64:64-i128:128-f80:128-n8:16:32:64-S128",
   "disable-redzone": true,
+  {# Use LLVM's linker flavour. -#}
   "linker": "rust-lld",
   "linker-flavor": "ld.lld",
   "max-atomic-width": 64,
-  "panic-strategy": "abort",
-  "eh-frame-header": false,
+  "panic-strategy": "panic",
+  "eh-frame-header": true,
   {#
     Use inline stack probes.
 
     This can be combined with workspace-wide `forbid(clippy::large_stack_frames)` and `forbid(large_futures)` to avoid
     blowing up the stack.
+
+    Avoid calls to "magic" symbols, particularly stack probes, and failfast wrappers.
+
+    This is mainly due to the difficulties associated to having such compiler-generated implementations reside in the appropiate
+    sections, so trading a bit of text size to avoid such a headache is considered a good enough.
   -#}
   "stack-probes": {
       "kind": "inline"
@@ -25,6 +31,7 @@
   "relocation-model": "{{ layout["relocation-model"] }}",
   "position-independent-executables": true,
   "static-position-independent-executables": true,
+  {# No dynamic linking. For now, that is. -#}
   "dynamic-linking": false,
   {# This is required for making every symbol local by-default. -#}
   "default-visibility": "hidden",
