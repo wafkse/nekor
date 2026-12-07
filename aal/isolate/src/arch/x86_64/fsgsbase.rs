@@ -1,21 +1,18 @@
-//! Module to implement accelerated read and restore of "%fs.base"
-//! and "%gs.base" extended segment register bases.
-//!
-//! This contains all the implementations to serve as an unified sub-module
-//! rather than a set of cooperating items.
+//! Read and restore the active x86-64 FS and GS bases.
 
-use core::arch;
-
-use nekor_aal_agnostic::low_level::{Contextual, LowLevel};
-#[cfg(not(usermode))]
-use nekor_aal_arch::x86::msr::{
-    Msr,
-    segment::{MsrFsBase, MsrGsBase},
+use nekor_aal_arch::{
+    x86::msr::{
+        Msr,
+        segment::{MsrFsBase, MsrGsBase},
+    },
+    x86_64::register::Base,
 };
-use nekor_aal_arch::x86_64::register::Base;
 use nekor_aal_hotpatch::{
-    patch::site::Diversion,
-    prelude::{Chosen, Delegated, Delegator, Eventual},
+    arch::x86_64::jumpout::alternative::{self, AlternativeRecord},
+    patch::jumpout::{
+        Jumpout,
+        alternative::{Alternative, Stream},
+    },
 };
 
 /// A 2-tuple struct composed of the "%fs" and "%gs" base register values.
@@ -51,262 +48,161 @@ impl FsGsBase {
     }
 }
 
-/// A newtype wrapper over the [`LowLevel`] type that is context-specific that
-/// describes low-level context-save logic. `CsEntry` stands for `Context-save
-/// Entry`.
-#[repr(transparent)]
-// NOTE(invariant): The private field prevents constructing a context-save entry from a bare value.
-pub(in crate::arch::x86_64) struct CsEntry<T>(LowLevel<T>);
+/// The FS and GS base read from `Context::capture`.
+pub(in crate::arch::x86_64) struct Capture;
 
-// SAFETY: This is being implemented for a `LowLevel` wrapper type.
-unsafe impl<T> Contextual for CsEntry<T> {}
-
-/// The [`Delegator`] for the selection of either `rdmsr` or the `FSGSBASE`
-/// architectural extension.
-#[derive(Clone, Copy)]
-pub(in crate::arch::x86_64) enum ReadFsgsbaseDelegator {}
-
-// SAFETY: Selection is fixed at build time. The caller guarantees CPL0 for
-// `rdmsr` and enables `FSGSBASE` before using `rdfsbase` or `rdgsbase`.
-unsafe impl Delegator for ReadFsgsbaseDelegator {
-    type Target = cfg_select! {
-        usermode => RdFsgsbaseDelegate,
-        _ => RdmsrDelegate,
-    };
-    type Value = ();
-
-    #[inline]
-    fn choose(_: &'static Self::Value) -> Chosen<Self, CsEntry<()>, FsGsBase> {
-        Chosen::delegated::<Self::Target>()
-    }
+impl Capture {
+    /// The compile-time ID of this jumpout.
+    pub(in crate::arch::x86_64) const ID: u128 =
+        tokel::stream!([< "nekor_aal_isolate::arch::x86_64::fsgsbase::Capture" >]:hash[[fnv1a as u128]]);
 }
 
-// SAFETY: Both delegates read FS and GS in the same order. The caller keeps
-// either target usable until all CPUs see the patch.
-unsafe impl Eventual for ReadFsgsbaseDelegator {}
+/// The FS and GS base read from `Context::save`.
+pub(in crate::arch::x86_64) struct Save;
 
-/// The [`Delegator`] for the selection of either `wrmsr` or the `FSGSBASE`
-/// architectural extension.
-#[derive(Clone, Copy)]
-pub(in crate::arch::x86_64) enum WriteFsgsbaseDelegator {}
-
-// SAFETY: Selection is fixed at build time. The caller guarantees CPL0 for
-// `wrmsr` and enables `FSGSBASE` before using `wrfsbase` or `wrgsbase`.
-unsafe impl Delegator for WriteFsgsbaseDelegator {
-    type Target = cfg_select! {
-        usermode => WrFsgsbaseDelegate,
-        _ => WrmsrDelegate,
-    };
-    type Value = ();
-
-    #[inline]
-    fn choose(_: &'static Self::Value) -> Chosen<Self, CsEntry<FsGsBase>, ()> {
-        Chosen::delegated::<Self::Target>()
-    }
+impl Save {
+    /// The compile-time ID of this jumpout.
+    pub(in crate::arch::x86_64) const ID: u128 =
+        tokel::stream!([< "nekor_aal_isolate::arch::x86_64::fsgsbase::Save" >]:hash[[fnv1a as u128]]);
 }
 
-// SAFETY: Both delegates set FS and GS in the same order. The caller keeps
-// either target usable until all CPUs see the patch.
-unsafe impl Eventual for WriteFsgsbaseDelegator {}
+/// The FS and GS base read from `Context::switch`.
+pub(in crate::arch::x86_64) struct Switch;
 
-/// Install the `FSGSBASE` read and write delegates.
-///
-/// Non-usermode builds start with the model-specific register delegates. Usermode
-/// builds start with the `FSGSBASE` delegates.
-/// A successful write to either patchsite takes effect independently.
-///
-/// # Safety
-///
-/// * Every CPU that can run the new delegates must support `FSGSBASE` and have `CR4.FSGSBASE` set.
-///   Keep that bit set while either patchsite can jump to them.
-/// * Patch storage must be writable. Publish the new jumps as required by
-///   [`Patchsite::stale`](nekor_aal_hotpatch::patch::site::Patchsite::stale).
-/// * Any CPU that can still reach an MSR delegate must execute it at CPL0.
-///
-/// # Errors
-///
-/// Returns the diversion observed when another writer wins a patchsite update.
-#[inline]
-pub unsafe fn accelerate() -> Result<(), Diversion> {
-    let target_read = Chosen::<ReadFsgsbaseDelegator, CsEntry<()>, FsGsBase>::delegated::<RdFsgsbaseDelegate>();
-    let target_write = Chosen::<WriteFsgsbaseDelegator, CsEntry<FsGsBase>, ()>::delegated::<WrFsgsbaseDelegate>();
-
-    // SAFETY: The caller enables `FSGSBASE` on each CPU, provides writable patch
-    // storage, and publishes the jumps. Both implementations use the same FS and GS order.
-    unsafe {
-        Chosen::patchsite().stale(target_read)?;
-        Chosen::patchsite().stale(target_write)?;
-    }
-
-    Ok(())
+impl Switch {
+    /// The compile-time ID of this jumpout.
+    pub(in crate::arch::x86_64) const ID: u128 =
+        tokel::stream!([< "nekor_aal_isolate::arch::x86_64::fsgsbase::Switch" >]:hash[[fnv1a as u128]]);
 }
 
-/// A delegate for that uses `rdmsr` for reading the "%fs.base" and
-/// "%gs.base" values.
-#[cfg(not(usermode))]
-#[derive(Clone, Copy)]
-pub(in crate::arch::x86_64) enum RdmsrDelegate {}
+/// The FS and GS base write from `Context::switch`.
+pub(in crate::arch::x86_64) struct Restore;
 
-/// The delegate implementation for the [`RdmsrDelegate`] type.
-///
-/// # Safety
-///
-/// This delegated implementation must only be called when the *Current
-/// Privilege Level* is zero. (*0*).
-// SAFETY: The trampoline runs at CPL0 and returns the FS base in `%rax` and the
-// GS base in `%rdx`, in the order specified by `FsGsBase`.
-#[cfg(not(usermode))]
-unsafe impl Delegated for RdmsrDelegate {
-    type Input = CsEntry<()>;
-    type Output = FsGsBase;
+impl Restore {
+    /// The compile-time ID of this jumpout.
+    pub(in crate::arch::x86_64) const ID: u128 =
+        tokel::stream!([< "nekor_aal_isolate::arch::x86_64::fsgsbase::Restore" >]:hash[[fnv1a as u128]]);
+}
 
-    #[inline]
-    fn implementation(entry: Self::Input) -> Self::Output {
-        Self::trampoline(entry)
-    }
-
-    /// The specialisation to read `fsbase` and `gsbase` through the
-    /// hotpatch subsystem.
+alternative::template! {
+    /// The FS and GS read streams return the bases in `RAX` and `RDX`.
     ///
-    /// These cannot be implemented in bare Rust as the compiler can use
-    /// registers that are not yet saved.
-    #[unsafe(naked)]
-    extern "sysv64-unwind" fn trampoline(_: Self::Input) -> Self::Output {
-        arch::naked_asm!(
-            "movl ${}, %ecx",
+    /// The MSR stream also clobbers `RCX`, `R8`, and arithmetic flags.
+    /// Both streams preserve the stack and the remaining registers.
+    macro forward {
+        Stream::Default => {
+            "movl ${MSR_IA32_FS_BASE}, %ecx",
             "rdmsr",
             "shlq $32, %rdx",
             "orq %rdx, %rax",
             "movq %rax, %r8",
-            //
-            "movl ${}, %ecx",
+            "movl ${MSR_IA32_GS_BASE}, %ecx",
             "rdmsr",
             "shlq $32, %rdx",
             "orq %rax, %rdx",
             "movq %r8, %rax",
-            //
-            "retq",
-            const <MsrFsBase as Msr>::ADDRESS,
-            const <MsrGsBase as Msr>::ADDRESS,
-            options(att_syntax)
-        )
+        }
+        Stream::Alternate if cfg!(usermode) => {
+            "rdfsbaseq %rax",
+            "rdgsbaseq %rdx",
+        }
+    }
+    use(
+        MSR_IA32_FS_BASE = const <MsrFsBase as Msr>::ADDRESS,
+        MSR_IA32_GS_BASE = const <MsrGsBase as Msr>::ADDRESS,
+    )
+}
+
+// SAFETY: The read streams preserve the capture destination and use the same return registers.
+unsafe impl Jumpout<{ Capture::ID }> for Capture {
+    #[unsafe(naked)]
+    #[unsafe(link_section = concat!(env!("KERNEL_PATCH_STORAGE_SECTION"), ".jumpout.offset"))]
+    unsafe extern "custom" fn here() {
+        forward!(Self::ID);
     }
 }
 
-/// A delegate for that uses the `FSGSBASE` instruction family for reading
-/// the "%fs.base" and "%gs.base" values.
-#[derive(Clone, Copy)]
-pub(in crate::arch::x86_64) enum RdFsgsbaseDelegate {}
+// SAFETY: The template emits the extended record and both resident read streams.
+unsafe impl Alternative<{ Capture::ID }> for Capture {}
 
-/// The delegate implementation for the [`RdFsgsbaseDelegate`] type.
-///
-/// # Safety
-///
-/// * The `CR4.FSGSBASE` enablement bit must be set (*1*).
-/// * The `FSGSBASE` architectural feature must be available.
-// SAFETY: The caller guarantees that `FSGSBASE` is supported and
-// `CR4.FSGSBASE` is set. The return registers are the same as for `rdmsr`.
-unsafe impl Delegated for RdFsgsbaseDelegate {
-    type Input = CsEntry<()>;
-    type Output = FsGsBase;
-
-    #[inline]
-    fn implementation(entry: Self::Input) -> Self::Output {
-        Self::trampoline(entry)
-    }
-
-    /// The specialisation to read `fsbase` and `gsbase` through the
-    /// hotpatch subsystem.
-    ///
-    /// These cannot be implemented in bare Rust as the compiler can use
-    /// registers that are not yet saved.
+// SAFETY: The read streams preserve the context pointer and share the save continuation.
+unsafe impl Jumpout<{ Save::ID }> for Save {
     #[unsafe(naked)]
-    extern "sysv64-unwind" fn trampoline(_: Self::Input) -> Self::Output {
-        arch::naked_asm!("rdfsbaseq %rax", "rdgsbaseq %rdx", "retq", options(att_syntax))
+    #[unsafe(link_section = concat!(env!("KERNEL_PATCH_STORAGE_SECTION"), ".jumpout.offset"))]
+    unsafe extern "custom" fn here() {
+        forward!(Self::ID);
     }
 }
 
-/// A delegate for that uses `wrmsr` for writing the "%fs.base" and
-/// "%gs.base" values.
-#[cfg(not(usermode))]
-#[derive(Clone, Copy)]
-pub(in crate::arch::x86_64) enum WrmsrDelegate {}
+// SAFETY: The template emits the extended record and both resident read streams.
+unsafe impl Alternative<{ Save::ID }> for Save {}
 
-/// The delegate implementation for the [`WrmsrDelegate`] type.
-///
-/// # Safety
-///
-/// This delegated implementation must only be called when the *Current
-/// Privilege Level* is zero. (*0*).
-// SAFETY: The trampoline runs at CPL0. The caller places canonical FS and GS
-// bases in `%rdi` and `%rsi`, respectively.
-#[cfg(not(usermode))]
-unsafe impl Delegated for WrmsrDelegate {
-    type Input = CsEntry<FsGsBase>;
-    type Output = ();
-
-    #[inline]
-    fn implementation(entry: Self::Input) {
-        Self::trampoline(entry);
-    }
-
-    /// The specialisation to write `fsbase` and `gsbase` through the
-    /// hotpatch subsystem.
-    ///
-    /// These cannot be implemented in bare Rust as the compiler can use
-    /// registers that are not yet saved.
+// SAFETY: The read streams preserve both context pointers and share the switch continuation.
+unsafe impl Jumpout<{ Switch::ID }> for Switch {
     #[unsafe(naked)]
-    extern "sysv64-unwind" fn trampoline(_: Self::Input) {
-        arch::naked_asm!(
-            "movl ${}, %ecx",
-            "movq %rdi, %rax",
-            "movq %rdi, %rdx",
-            "shrq $32, %rdx",
-            "wrmsr",
-            //
-            "movl ${}, %ecx",
-            "movq %rsi, %rax",
-            "movq %rsi, %rdx",
-            "shrq $32, %rdx",
-            "wrmsr",
-            //
-            "retq",
-            const <MsrFsBase as Msr>::ADDRESS,
-            const <MsrGsBase as Msr>::ADDRESS,
-            options(att_syntax)
-        )
+    #[unsafe(link_section = concat!(env!("KERNEL_PATCH_STORAGE_SECTION"), ".jumpout.offset"))]
+    unsafe extern "custom" fn here() {
+        forward!(Self::ID);
     }
 }
 
-/// A delegate for that uses the `FSGSBASE` instruction family for writing
-/// the "%fs.base" and "%gs.base" values.
-#[derive(Clone, Copy)]
-pub(in crate::arch::x86_64) enum WrFsgsbaseDelegate {}
+// SAFETY: The template emits the extended record and both resident read streams.
+unsafe impl Alternative<{ Switch::ID }> for Switch {}
 
-/// The delegate implementation for the [`WrFsgsbaseDelegate`] type.
+// SAFETY: Both streams write the canonical bases in `RDI` and `RSI`, then jump back to switch.
+// `RAX`, `RCX`, `RDX`, and arithmetic flags may be clobbered. The stack is preserved.
+unsafe impl Jumpout<{ Restore::ID }> for Restore {
+    #[unsafe(naked)]
+    #[unsafe(link_section = concat!(env!("KERNEL_PATCH_STORAGE_SECTION"), ".jumpout.offset"))]
+    unsafe extern "custom" fn here() {
+        alternative::template! {
+            match Self::ID {
+                Stream::Default => {
+                    "movl ${MSR_IA32_FS_BASE}, %ecx",
+                    "movq %rdi, %rax",
+                    "movq %rdi, %rdx",
+                    "shrq $32, %rdx",
+                    "wrmsr",
+                    "movl ${MSR_IA32_GS_BASE}, %ecx",
+                    "movq %rsi, %rax",
+                    "movq %rsi, %rdx",
+                    "shrq $32, %rdx",
+                    "wrmsr",
+                }
+                Stream::Alternate if cfg!(usermode) => {
+                    "wrfsbaseq %rdi",
+                    "wrgsbaseq %rsi",
+                }
+            }
+            use(
+                MSR_IA32_FS_BASE = const <MsrFsBase as Msr>::ADDRESS,
+                MSR_IA32_GS_BASE = const <MsrGsBase as Msr>::ADDRESS,
+            )
+        }
+    }
+}
+
+// SAFETY: The template emits the extended record and both resident write streams.
+unsafe impl Alternative<{ Restore::ID }> for Restore {}
+
+/// Select the `FSGSBASE` streams for reading and writing the FS and GS bases.
+///
+/// Kernel builds start with the MSR streams. Usermode builds start with the
+/// `FSGSBASE` streams. Each selector changes independently.
 ///
 /// # Safety
 ///
-/// * The `CR4.FSGSBASE` enablement bit must be set (*1*).
-/// * The `FSGSBASE` architectural feature must be available.
-// SAFETY: The caller guarantees that `FSGSBASE` is supported and
-// `CR4.FSGSBASE` is set. It supplies canonical bases in the same registers as for `wrmsr`.
-unsafe impl Delegated for WrFsgsbaseDelegate {
-    type Input = CsEntry<FsGsBase>;
-    type Output = ();
-
-    #[inline]
-    fn implementation(entry: Self::Input) {
-        Self::trampoline(entry);
-    }
-
-    /// The specialisation to write `fsbase` and `gsbase` through the
-    /// hotpatch subsystem.
-    ///
-    /// These cannot be implemented in bare Rust as the compiler can use
-    /// registers that are not yet saved.
-    #[unsafe(naked)]
-    extern "sysv64-unwind" fn trampoline(_: Self::Input) {
-        arch::naked_asm!("wrfsbaseq %rdi", "wrgsbaseq %rsi", "retq", options(att_syntax))
+/// * Every CPU that can reach these zones must support `FSGSBASE` and have `CR4.FSGSBASE` set while
+///   the `FSGSBASE` streams can be observed.
+/// * Patch storage must be writable and the caller must publish the instruction updates.
+/// * Any CPU that may still execute an MSR stream must do so at CPL0.
+#[inline]
+pub unsafe fn accelerate() {
+    // SAFETY: The caller admits both reachable streams and handles instruction publication.
+    unsafe {
+        AlternativeRecord::select::<Capture, _>(Stream::Alternate);
+        AlternativeRecord::select::<Save, _>(Stream::Alternate);
+        AlternativeRecord::select::<Switch, _>(Stream::Alternate);
+        AlternativeRecord::select::<Restore, _>(Stream::Alternate);
     }
 }

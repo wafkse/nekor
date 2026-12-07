@@ -6,9 +6,12 @@ use nekor_aal_arch::{
     x86::segmentation::{RawCodeSegment, RawDataSegment},
     x86_64::register::{Base, Gpr, RawRflags, Rflags},
 };
-use nekor_aal_hotpatch::prelude::Patch;
+use nekor_aal_hotpatch::{
+    arch::x86_64::jumpout::edge::{backward, forward},
+    patch::jumpout::Jumpout,
+};
 
-use crate::arch::x86_64::fsgsbase::{ReadFsgsbaseDelegator, WriteFsgsbaseDelegator};
+use crate::arch::x86_64::fsgsbase::{Capture, Restore, Save, Switch};
 
 /// An Interrupt Return Frame.
 ///
@@ -151,10 +154,6 @@ detail::context!(
     // NOTE(invariant): The instruction-level implementation of GPR context switches make use of this
     // layout, exactly.
     pub struct Context {
-        // NOTE: The extended segment register base addresses can either be sourced through a `rdmsr`
-        // or `rd{gs,fs}base` from the `FSGSBASE` extension, which both require either a scratch
-        // register ("%rax", in this case), or the "%eax", "%ecx", and "%edx" general-purpose register
-        // triplet.
         /// The "gs" extended segment register base address.
         gsbase: Base,
 
@@ -784,8 +783,8 @@ mod detail {
                     ///
                     /// # Safety
                     ///
-                    /// * The model-specific register delegate must execute at CPL0.
-                    /// * When using the `FSGSBASE` delegate, the processor must support the
+                    /// * The model-specific register path must execute at CPL0.
+                    /// * When using the `FSGSBASE` path, the processor must support the
                     ///   instructions and `CR4.FSGSBASE` must be set.
                     #[must_use]
                     #[unsafe(naked)]
@@ -805,16 +804,13 @@ mod detail {
                             "movw %cs, {cs_offset}(%rdi)",
                             "movw %ss, {ss_offset}(%rdi)",
 
-                            // NOTE: Keep the return storage across the delegate call and restore
-                            // the caller's `%r12` before returning the storage address in `%rax`.
-                            "movq %rdi, %r12",
-                            "subq ${return_address_size}, %rsp",
-                            "callq {read_segment_base}",
-                            "movq %rax, {fs_base_offset}(%r12)",
-                            "movq %rdx, {gs_base_offset}(%r12)",
-                            "addq ${return_address_size}, %rsp",
-                            "movq %r12, %rax",
-                            "movq {r12_offset}(%rax), %r12",
+                            forward::template!({read_anchor} @ {read_jumpout_id}, branch),
+                            backward::template!({read_anchor} @ {read_jumpout_id}, .global),
+                            backward::template!({read_anchor} @ {read_jumpout_id}, .hidden),
+                            backward::template!({read_anchor} @ {read_jumpout_id}, :),
+                            "movq %rax, {fs_base_offset}(%rdi)",
+                            "movq %rdx, {gs_base_offset}(%rdi)",
+                            "movq %rdi, %rax",
                             "retq",
 
                             $(
@@ -829,7 +825,8 @@ mod detail {
                             rsp_offset = const mem::offset_of!(Self, interrupt_frame.rsp),
                             ss_offset = const mem::offset_of!(Self, interrupt_frame.ss),
                             return_address_size = const mem::size_of::<Gpr>(),
-                            read_segment_base = sym Patch::<ReadFsgsbaseDelegator, ()>::trampoline,
+                            read_anchor = sym <Capture as Jumpout<_>>::here,
+                            read_jumpout_id = const Capture::ID,
                             options(att_syntax)
                         );
                     }
@@ -850,15 +847,25 @@ mod detail {
                     ///   [`Self::switch`]. Rust unwinding must not cross the callback.
                     /// * Interrupt and trap handlers must tolerate the callback's stack and any
                     ///   segment-base changes made while the caller is suspended.
-                    /// * The model-specific register delegate must execute at CPL0.
-                    /// * When using the `FSGSBASE` delegate, the processor must support the
+                    /// * The model-specific register path must execute at CPL0.
+                    /// * When using the `FSGSBASE` path, the processor must support the
                     ///   instructions and `CR4.FSGSBASE` must be set.
                     #[unsafe(naked)]
                     pub unsafe extern "sysv64" fn save<T>(
-                        target_context: NonNull<Self>,
-                        target_initial: unsafe extern "sysv64" fn(NonNull<Self>, Option<NonNull<T>>) -> !,
-                        target_argument: Option<NonNull<T>>,
+                        _target_context: NonNull<Self>,
+                        _target_initial: unsafe extern "sysv64" fn(NonNull<Self>, Option<NonNull<T>>) -> !,
+                        _target_argument: Option<NonNull<T>>,
                     ) {
+                        arch::naked_asm!("jmp {suspend}", suspend = sym Self::suspend, options(att_syntax));
+                    }
+
+                    /// The shared assembly entry for the typed `save` wrappers.
+                    ///
+                    /// `RDI` carries the context pointer, `RSI` the callback address, and `RDX`
+                    /// its optional argument. The jump from `save` preserves the caller's stack
+                    /// and entry registers and gives the excursion a single continuation label.
+                    #[unsafe(naked)]
+                    unsafe extern "custom" fn suspend() {
                         arch::naked_asm!(
                             detail::save!(rax, rax_offset),
                             $(
@@ -873,17 +880,18 @@ mod detail {
                             "movw %cs, {cs_offset}(%rdi)",
                             "movw %ss, {ss_offset}(%rdi)",
 
-                            // NOTE: The delegate may clobber the callback and argument registers.
-                            // Recover them from the saved image after reading the segment bases.
-                            "movq %rdi, %r12",
-                            "subq ${return_address_size}, %rsp",
-                            "callq {read_segment_base}",
-                            "movq %rax, {fs_base_offset}(%r12)",
-                            "movq %rdx, {gs_base_offset}(%r12)",
-                            "movq %r12, %rdi",
+                            forward::template!({read_anchor} @ {read_jumpout_id}, branch),
+                            backward::template!({read_anchor} @ {read_jumpout_id}, .global),
+                            backward::template!({read_anchor} @ {read_jumpout_id}, .hidden),
+                            backward::template!({read_anchor} @ {read_jumpout_id}, :),
+                            "movq %rax, {fs_base_offset}(%rdi)",
+                            "movq %rdx, {gs_base_offset}(%rdi)",
+
+                            // NOTE: Recover the typed callback and argument from the saved image.
+                            // Align the stack before entering the callback through its SysV64 ABI.
                             "movq {rsi_offset}(%rdi), %rax",
                             "movq {rdx_offset}(%rdi), %rsi",
-                            "movq {r12_offset}(%rdi), %r12",
+                            "subq ${return_address_size}, %rsp",
                             "callq *%rax",
                             "ud2",
 
@@ -902,7 +910,8 @@ mod detail {
                             rsp_offset = const mem::offset_of!(Self, interrupt_frame.rsp),
                             ss_offset = const mem::offset_of!(Self, interrupt_frame.ss),
                             return_address_size = const mem::size_of::<Gpr>(),
-                            read_segment_base = sym Patch::<ReadFsgsbaseDelegator, ()>::trampoline,
+                            read_anchor = sym <Save as Jumpout<_>>::here,
+                            read_jumpout_id = const Save::ID,
                             options(att_syntax)
                         );
                     }
@@ -922,8 +931,8 @@ mod detail {
                     ///   either context. Keep the suspended call frame and its borrows alive. The
                     ///   return frame must be valid in the current address space and at the current
                     ///   privilege level.
-                    /// * Enter at CPL0 when using the MSR delegates. When using the `FSGSBASE`
-                    ///   delegates, the CPU must support the instructions and `CR4.FSGSBASE` must be set.
+                    /// * Enter at CPL0 when using the MSR paths. When using an `FSGSBASE`
+                    ///   path, the CPU must support the instructions and `CR4.FSGSBASE` must be set.
                     /// * Disable shadow stacks. Keep the floating-point control state and any other
                     ///   state outside `Context` valid for the resumed call.
                     /// * Any handler that can run during the switch must tolerate the new FS and GS
@@ -953,18 +962,21 @@ mod detail {
                             "movw %cs, {cs_offset}(%rdi)",
                             "movw %ss, {ss_offset}(%rdi)",
 
-                            // NOTE: The delegate calls may use the argument registers. Save both context
-                            // pointers in callee-saved registers and align the outgoing stack for the calls.
-                            "movq %rdi, %r12",
+                            forward::template!({read_anchor} @ {read_jumpout_id}, branch),
+                            backward::template!({read_anchor} @ {read_jumpout_id}, .global),
+                            backward::template!({read_anchor} @ {read_jumpout_id}, .hidden),
+                            backward::template!({read_anchor} @ {read_jumpout_id}, :),
+                            "movq %rax, {fs_base_offset}(%rdi)",
+                            "movq %rdx, {gs_base_offset}(%rdi)",
+
+                            // NOTE: Keep the destination pointer across the base write excursion.
                             "movq %rsi, %r13",
-                            "subq ${return_address_size}, %rsp",
-                            "callq {read_segment_base}",
-                            "movq %rax, {fs_base_offset}(%r12)",
-                            "movq %rdx, {gs_base_offset}(%r12)",
                             "movq {fs_base_offset}(%r13), %rdi",
                             "movq {gs_base_offset}(%r13), %rsi",
-                            "callq {write_segment_base}",
-                            "addq ${return_address_size}, %rsp",
+                            forward::template!({write_anchor} @ {write_jumpout_id}, branch),
+                            backward::template!({write_anchor} @ {write_jumpout_id}, .global),
+                            backward::template!({write_anchor} @ {write_jumpout_id}, .hidden),
+                            backward::template!({write_anchor} @ {write_jumpout_id}, :),
 
                             // NOTE: Build the return frame on the outgoing stack. The selector reads
                             // exclude Rust padding, and the pushes place `RIP` at the top.
@@ -995,8 +1007,10 @@ mod detail {
                             rsp_offset = const mem::offset_of!(Self, interrupt_frame.rsp),
                             ss_offset = const mem::offset_of!(Self, interrupt_frame.ss),
                             return_address_size = const mem::size_of::<Gpr>(),
-                            read_segment_base = sym Patch::<ReadFsgsbaseDelegator, ()>::trampoline,
-                            write_segment_base = sym Patch::<WriteFsgsbaseDelegator, ()>::trampoline,
+                            read_anchor = sym <Switch as Jumpout<_>>::here,
+                            read_jumpout_id = const Switch::ID,
+                            write_anchor = sym <Restore as Jumpout<_>>::here,
+                            write_jumpout_id = const Restore::ID,
                             options(att_syntax)
                         );
                     }
@@ -1090,7 +1104,11 @@ mod tests {
         // NOTE: A SysV64 function enters one word below a 16-byte stack boundary.
         let target_stack_pointer = (target_stack_end & !15) - mem::size_of::<usize>();
         // SAFETY: The test target enables `FSGSBASE`.
-        let (target_fsbase, target_gsbase) = unsafe { (Base::new(rdfsbase()), Base::new(rdgsbase())) };
+        let (target_fsbase, target_gsbase, target_capture) =
+            unsafe { (Base::new(rdfsbase()), Base::new(rdgsbase()), Context::capture()) };
+        assert_eq!(target_capture.fsbase(), &target_fsbase);
+        assert_eq!(target_capture.gsbase(), &target_gsbase);
+
         let mut target_exchange = Exchange {
             target_parent: NonNull::from(&mut target_parent).cast(),
             target_child: NonNull::from(&mut target_child).cast(),
