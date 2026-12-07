@@ -5,3 +5,5 @@
 //! [`x86`]: crate::arch::x86
 
 pub use crate::arch::x86::*;
+
+pub mod jumpout;
