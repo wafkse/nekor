@@ -10,7 +10,10 @@
   "linker": "rust-lld",
   "linker-flavor": "ld.lld",
   "max-atomic-width": 64,
-  "panic-strategy": "panic",
+  {#
+    The idea is to unwind in-kernel.
+  -#}
+  "panic-strategy": "unwind",
   "eh-frame-header": true,
   {#
     Use inline stack probes.
@@ -21,7 +24,7 @@
     Avoid calls to "magic" symbols, particularly stack probes, and failfast wrappers.
 
     This is mainly due to the difficulties associated to having such compiler-generated implementations reside in the appropiate
-    sections, so trading a bit of text size to avoid such a headache is considered a good enough.
+    sections, so trading a bit of text size to avoid such a headache is good enough.
   -#}
   "stack-probes": {
       "kind": "inline"
