@@ -10,11 +10,8 @@
   "linker": "rust-lld",
   "linker-flavor": "ld.lld",
   "max-atomic-width": 64,
-  {#
-    The idea is to unwind in-kernel.
-  -#}
-  "panic-strategy": "unwind",
-  "eh-frame-header": true,
+  "panic-strategy": "{{ unwind["panic-strategy"] }}",
+  "eh-frame-header": {% if unwind["unwind-table"] %}true{% else %}false{% endif %},
   {#
     Use inline stack probes.
 

@@ -5,8 +5,7 @@
 
   This was automatically generated via `rustc --target="x86_64-unknown-linux-gnu" --print target-spec-json -Z unstable-options > nekor-x86_64-usermode.json.tera`.
 
-  The goal of this script is to forcefully remove the dependency on the prebuilt `std` and `alloc` crates, the default panic strategy
-  is `panic=abort`, and unwinding is done via mandatory frame pointers.
+  The custom target rebuilds `std` and `alloc` with the platform flags and uses the Linux unwind runtime.
 
   This is also required to force Cargo to treat userspace kernel compilation as a regular cross compile, as `config.toml` configuration applies to all crates built for the host
   when targeting a built-in target triple. This applies the custom build configuration only to the userspace kernel. Other crates built for the host use the host configuration.
@@ -16,10 +15,8 @@
   "cpu": "x86-64",
   "crt-static-respected": true,
   "data-layout": "e-m:e-p270:32:32-p271:32:32-p272:64:64-i64:64-i128:128-f80:128-n8:16:32:64-S128",
-  {# NOTE: Disable unwind tables. -#}
-  "default-uwtable": false,
-  {# NOTE: Disable Exception Handling Frame header -#}
-  "eh-frame-header": false,
+  "default-uwtable": {% if unwind["unwind-table"] %}true{% else %}false{% endif %},
+  "eh-frame-header": {% if unwind["unwind-table"] %}true{% else %}false{% endif %},
   {# NOTE: Default symbol visibility is hidden. -#}
   "default-visibility": "hidden",
   {# NOTE: Disable dynamic linkage for usermode kernels. #}
@@ -36,6 +33,7 @@
   "llvm-target": "x86_64-unknown-linux-gnu",
   "max-atomic-width": 64,
   "os": "linux",
+  "panic-strategy": "{{ unwind["panic-strategy"] }}",
   "plt-by-default": false,
   "position-independent-executables": true,
   "pre-link-args": {

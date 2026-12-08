@@ -70,6 +70,9 @@ PHDRS {
     This is used for statically allocated kernel data that is not mutated at runtime.
   */
   data-readonly  PT_LOAD FLAGS(4); /* R */
+{% if unwind["unwind-table"] %}
+  unwind-header PT_GNU_EH_FRAME FLAGS(4); /* R */
+{% endif %}
 
   /*
     The local segment.
@@ -362,6 +365,21 @@ SECTIONS {
       . = ALIGN({{ arch.page.size.normal }});
       {{ kernel.data.readonly.symbol.end }} = .;
   } :data-readonly
+
+{% if unwind["unwind-table"] %}
+  /* NOTE: Keep call-frame information and landing-pad tables in the read-only segment. */
+  .eh_frame_hdr : AT(ADDR(.eh_frame_hdr) - {{ layout.base - layout["physical-base"] }}) {
+    *(.eh_frame_hdr)
+  } :data-readonly :unwind-header
+
+  .eh_frame : AT(ADDR(.eh_frame) - {{ layout.base - layout["physical-base"] }}) {
+    *(.eh_frame .eh_frame.*)
+  } :data-readonly
+
+  .gcc_except_table : AT(ADDR(.gcc_except_table) - {{ layout.base - layout["physical-base"] }}) {
+    *(.gcc_except_table .gcc_except_table.*)
+  } :data-readonly
+{% endif %}
 
   /* NOTE: End of read-only data sections. */
 
