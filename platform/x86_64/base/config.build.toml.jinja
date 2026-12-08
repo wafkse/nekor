@@ -27,9 +27,6 @@ rustflags = [
     "-C", "relocation-model={{ layout["relocation-model"] }}",
     "-C", "force-frame-pointers={% if unwind["frame-pointer"] %}yes{% else %}no{% endif %}",
     "-C", "force-unwind-tables={% if unwind["unwind-table"] %}yes{% else %}no{% endif %}",
-# NOTE: Usermode builds require an explicit `panic=abort`.
-    "-C", "panic=unwind",
-
 
 {% if debug.verbose %}
 # NOTE: Request verbose linker diagnostics.
@@ -39,19 +36,20 @@ rustflags = [
 
 {% endif %}
 
-# NOTE: Build the core (and `alloc` + `std` where applicable) library.
-# This is required to avoid DWARF-based unwinding in `core` (and `std` where applicable) in usermode builds and to provide the `core` library for freestanding targets.
+# NOTE: Build the standard libraries for the selected custom target.
 [unstable]
 build-std = [
     "core",
 {% if debug.usermode -%}
-# NOTE: These are required for usermode targets.
-    "alloc", "std", "panic_abort",
+    "alloc", "std", "panic_unwind",
 {% endif -%}
 ]
 # NOTE: `compiler-builtins-mem` is used to provide the `mem*` family of functions, as we do not have a libc.
 #
 # Distinct architecture levels may in turn use faster architectural extensions.
 build-std-features = [
-    "compiler-builtins-mem"
+    "compiler-builtins-mem",
+{% if debug.usermode -%}
+    "panic-unwind",
+{% endif -%}
 ]

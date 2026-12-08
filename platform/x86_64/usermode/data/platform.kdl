@@ -20,3 +20,7 @@ debug {
     // Whether usermode-based test functionality should be enabled.
     test #true
 }
+
+unwind {
+    panic-strategy "unwind"
+}

@@ -143,11 +143,14 @@ mitigate {
 
 // Unwinding configuration.
 unwind {
+    // The freestanding panic handler requires a compiler bridge before it can unwind.
+    panic-strategy "abort"
+
     // Always use frame pointers for unwinding.
     frame-pointer #true
 
-    // Do not use nor include unwind tables in the final binary.
-    unwind-table #false
+    // Emit unwind tables and retain them in the linked image.
+    unwind-table #true
 }
 
 // Kernel sections and symbols.
