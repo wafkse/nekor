@@ -438,6 +438,7 @@ macro_rules! __nekor_jumpout_alternative {
             nop_opcode = const $crate::arch::x86::X86::OPCODE_NOP,
             initial_alternate = const {
                 let use_alternate: bool = $target_use_alternate;
+
                 use_alternate as u8
             },
             options(att_syntax),
@@ -446,7 +447,8 @@ macro_rules! __nekor_jumpout_alternative {
     };
 }
 
-#[cfg(all(test, not(miri)))]
+#[cfg(test)]
+#[cfg(not(miri))]
 mod tests {
     use core::{arch, ffi};
 
