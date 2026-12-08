@@ -366,6 +366,11 @@ SECTIONS {
       {{ kernel.data.readonly.symbol.end }} = .;
   } :data-readonly
 
+  /* NOTE: The loader applies GOT relocations before the kernel uses the table. */
+  .got : AT(ADDR(.got) - {{ layout.base - layout["physical-base"] }}) {
+    *(.got .got.*)
+  } :data-readonly
+
 {% if unwind["unwind-table"] %}
   /* NOTE: Keep call-frame information and landing-pad tables in the read-only segment. */
   .eh_frame_hdr : AT(ADDR(.eh_frame_hdr) - {{ layout.base - layout["physical-base"] }}) {
