@@ -28,11 +28,8 @@ rustflags = [
     "-C", "force-frame-pointers={% if unwind["frame-pointer"] %}yes{% else %}no{% endif %}",
     "-C", "force-unwind-tables={% if unwind["unwind-table"] %}yes{% else %}no{% endif %}",
 # NOTE: Usermode builds require an explicit `panic=abort`.
-    "-C", "panic=abort",
-    {% if debug.test %}
-# NOTE: Test harness requires this for tests to run in separate processes.
-    "-Z", "panic_abort_tests",
-    {% endif %}
+    "-C", "panic=unwind",
+
 
 {% if debug.verbose %}
 # NOTE: Request verbose linker diagnostics.
