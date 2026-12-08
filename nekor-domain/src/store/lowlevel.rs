@@ -661,7 +661,7 @@ pub(in crate::store::lowlevel) mod miri {
         use std::{sync::Barrier, thread};
 
         use super::Slab;
-        use crate::{arch::Container, domain::arbitrary::Arbitrary};
+        use crate::{domain::arbitrary::Arbitrary, store::lowlevel::Container};
 
         #[test]
         fn domains_have_distinct_storage() {
