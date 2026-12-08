@@ -349,7 +349,7 @@ where
 }
 
 #[cfg(miri)]
-pub(in crate::lowlevel) mod miri {
+pub(in crate::store::lowlevel) mod miri {
     //! Specialization for Miri support.
     //!
     //! Miri uses interpreter allocations because it cannot execute the inline storage assembly.
@@ -364,7 +364,7 @@ pub(in crate::lowlevel) mod miri {
 
     use nekor_miri::memory::Allocation;
 
-    use crate::{lowlevel::Container, store::Store};
+    use crate::store::{Store, lowlevel::Container};
 
     /// A permanent linked list of typed storage allocations used under Miri.
     ///
