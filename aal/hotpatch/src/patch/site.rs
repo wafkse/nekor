@@ -306,7 +306,7 @@ where
     }
 }
 
-#[cfg(test)]
+#[cfg(all(test, not(miri)))]
 #[cfg(target_arch = "x86_64")]
 mod tests {
     use core::{

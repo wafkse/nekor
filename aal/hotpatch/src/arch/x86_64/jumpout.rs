@@ -1,7 +1,7 @@
 //! Jumpout assembly for x86-64.
 
 #[cfg_attr(
-    not(test),
+    not(all(test, not(miri))),
     expect(
         unused_macros,
         unused_imports,
@@ -446,7 +446,7 @@ macro_rules! __nekor_jumpout_alternative {
     };
 }
 
-#[cfg(test)]
+#[cfg(all(test, not(miri)))]
 mod tests {
     use core::{arch, ffi};
 
