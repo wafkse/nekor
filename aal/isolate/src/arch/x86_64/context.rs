@@ -1023,7 +1023,7 @@ mod detail {
     pub(in crate::arch::x86_64::context) use save;
 }
 
-#[cfg(test)]
+#[cfg(all(test, not(miri)))]
 #[cfg(usermode)]
 mod tests {
     use core::{mem, ptr::NonNull};
