@@ -41,6 +41,18 @@ impl AtomicSequence {
 
         Sequence(target_guard, target_snapshot)
     }
+
+    /// Record a sequence change, wrapping at `usize::MAX`.
+    ///
+    /// The atomic write can be observed by a monitor that observes memory
+    /// writes. Event-based notification remains the caller's responsibility.
+    #[inline]
+    pub fn advance(&self) {
+        let Self(target_state) = self;
+        let target_guard = target_state.access();
+
+        target_guard.fetch_add(1, SeqCst);
+    }
 }
 
 impl Default for AtomicSequence {
@@ -88,5 +100,26 @@ impl Sequence<'_> {
 
             left_snapshot != right_snapshot
         })
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn advance_wraps_and_invalidates_the_snapshot() {
+        let sequence = AtomicSequence(Monitor::new(AtomicUsize::new(usize::MAX)));
+        let previous = sequence.snapshot();
+
+        sequence.advance();
+
+        assert_eq!(previous.changed(&sequence), Some(true));
+        assert_eq!(sequence.snapshot().changed(&sequence), Some(false));
+        assert_eq!(sequence.snapshot().changed(&AtomicSequence::new()), None);
+
+        let Sequence(_, count) = sequence.snapshot();
+
+        assert_eq!(count, 0);
     }
 }
