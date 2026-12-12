@@ -199,7 +199,7 @@ where
     ///
     /// Assembly callers must supply the System V ABI state for `T::Target`.
     /// The jump preserves that state and the caller's return address.
-    #[unsafe(link_section = concat!(env!("KERNEL_PATCH_STORAGE_SECTION"), ".delegate.trampoline"))]
+    #[unsafe(link_section = concat!(env!("KERNEL_PATCH_STORAGE_HEART_SECTION"), ".delegate.trampoline"))]
     #[unsafe(naked)]
     pub unsafe extern "sysv64-unwind" fn trampoline(
         _target_value: <T::Target as Delegated>::Input,
@@ -226,7 +226,7 @@ where
     /// # Safety
     ///
     /// This associated function must never be called.
-    #[unsafe(link_section = concat!(env!("KERNEL_PATCH_STORAGE_SECTION"), ".delegate.offset"))]
+    #[unsafe(link_section = concat!(env!("KERNEL_PATCH_STORAGE_HEART_SECTION"), ".delegate.offset"))]
     #[unsafe(naked)]
     // NOTE: The platform linker scripts place all patch subsections in
     // page-isolated writable storage.
@@ -256,7 +256,7 @@ where
                 concat!(
                     ".pushsection",
                     ' ',
-                    env!("KERNEL_PATCH_STORAGE_SECTION"),
+                    env!("KERNEL_PATCH_STORAGE_HEART_SECTION"),
                     ".delegate",
                     // NOTE: This is a RWX section, which will reside in the isolated program segment dedicated to patchzones.
                     //

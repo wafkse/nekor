@@ -143,12 +143,15 @@ pub mod alternative;
 ///
 /// - The [`Jumpout::here`] implementation must be `unsafe(naked)` (😳), as per `extern "custom"`
 ///   ABI.
-#[doc = concat!(' ', "- The [`Jumpout::here`] implementation must reside in the", ' ', '`', env!("KERNEL_PATCH_STORAGE_SECTION"), ".jumpout.offset", '`', ' ', "program section.")]
+/// - Place the [`Jumpout::here`] anchor in `KERNEL_PATCH_JUMPOUT_ANCHOR_SECTION`. Put the
+///   executable excursion in `KERNEL_PATCH_JUMPOUT_SECTION`. Both inputs belong to the heart's
+///   patch storage.
+///
 /// For instance:
 ///
 /// ```rust,ignore
 /// #[unsafe(naked)]
-/// #[unsafe(link_section = concat!(env!("KERNEL_PATCH_STORAGE_SECTION"), ".jumpout.offset"))]
+/// #[unsafe(link_section = env!("KERNEL_PATCH_JUMPOUT_ANCHOR_SECTION"))]
 /// unsafe extern "custom" fn here() { arch::naked_asm!(...) }
 /// ```
 pub unsafe trait Jumpout<const ID: u128> {
@@ -192,10 +195,7 @@ pub unsafe trait Jumpout<const ID: u128> {
     /// `jumpout_id` operands.
     ///
     /// ```rust,ignore
-    /// #[unsafe(link_section = concat!(
-    ///     env!("KERNEL_PATCH_STORAGE_SECTION"),
-    ///     ".jumpout.offset"
-    /// ))]
+    /// #[unsafe(link_section = env!("KERNEL_PATCH_JUMPOUT_ANCHOR_SECTION"))]
     /// #[unsafe(naked)]
     /// unsafe extern "custom" fn here() {
     ///     use core::{arch, ffi, mem};
@@ -209,8 +209,8 @@ pub unsafe trait Jumpout<const ID: u128> {
     ///         concat!(
     ///             ".pushsection",
     ///             ' ',
-    ///             env!("KERNEL_PATCH_STORAGE_SECTION"),
-    ///             ".jumpout, \"awx\", @progbits"
+    ///             env!("KERNEL_PATCH_JUMPOUT_SECTION"),
+    ///             ", \"awx\", @progbits"
     ///         ),
     ///
     ///         forward::template!(.global),
@@ -239,7 +239,7 @@ pub unsafe trait Jumpout<const ID: u128> {
     /// }
     /// ```
     // #[unsafe(naked)]
-    // #[unsafe(link_section = concat!(env!("KERNEL_PATCH_STORAGE_SECTION"), ".jumpout.offset"))]
+    // #[unsafe(link_section = env!("KERNEL_PATCH_JUMPOUT_ANCHOR_SECTION"))]
     unsafe extern "custom" fn here();
 }
 

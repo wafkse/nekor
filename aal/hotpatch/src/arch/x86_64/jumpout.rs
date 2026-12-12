@@ -193,7 +193,7 @@ pub mod edge {
 /// // SAFETY: The record points to the forward symbol of the linked excursion.
 /// unsafe impl Jumpout<{ tokel::stream!([< "example::Example" >]:hash[[fnv1a as u128]]) }> for Example {
 ///     #[unsafe(naked)]
-///     #[unsafe(link_section = concat!(env!("KERNEL_PATCH_STORAGE_SECTION"), ".jumpout.offset"))]
+///     #[unsafe(link_section = env!("KERNEL_PATCH_JUMPOUT_ANCHOR_SECTION"))]
 ///     unsafe extern "custom" fn here() {
 ///         core::arch::naked_asm!(
 ///             ".balign 8",
@@ -403,7 +403,7 @@ macro_rules! __nekor_jumpout_alternative {
             ".2byte {ud2_opcode}",
             ".byte {nop_opcode}",
 
-            concat!(".pushsection ", env!("KERNEL_PATCH_STORAGE_SECTION"), ".jumpout, \"awx\", @progbits"),
+            concat!(".pushsection ", env!("KERNEL_PATCH_JUMPOUT_SECTION"), ", \"awx\", @progbits"),
             ".balign {selector_alignment}",
             $crate::arch::x86_64::jumpout::edge::forward::template!({anchor} @ {jumpout_id}, .global),
             $crate::arch::x86_64::jumpout::edge::forward::template!({anchor} @ {jumpout_id}, .hidden),

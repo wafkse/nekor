@@ -116,7 +116,7 @@ alternative::template! {
 // SAFETY: The read streams preserve the capture destination and use the same return registers.
 unsafe impl Jumpout<{ Capture::ID }> for Capture {
     #[unsafe(naked)]
-    #[unsafe(link_section = concat!(env!("KERNEL_PATCH_STORAGE_SECTION"), ".jumpout.offset"))]
+    #[unsafe(link_section = env!("KERNEL_PATCH_JUMPOUT_ANCHOR_SECTION"))]
     unsafe extern "custom" fn here() {
         forward!(Self::ID);
     }
@@ -128,7 +128,7 @@ unsafe impl Alternative<{ Capture::ID }> for Capture {}
 // SAFETY: The read streams preserve the context pointer and share the save continuation.
 unsafe impl Jumpout<{ Save::ID }> for Save {
     #[unsafe(naked)]
-    #[unsafe(link_section = concat!(env!("KERNEL_PATCH_STORAGE_SECTION"), ".jumpout.offset"))]
+    #[unsafe(link_section = env!("KERNEL_PATCH_JUMPOUT_ANCHOR_SECTION"))]
     unsafe extern "custom" fn here() {
         forward!(Self::ID);
     }
@@ -140,7 +140,7 @@ unsafe impl Alternative<{ Save::ID }> for Save {}
 // SAFETY: The read streams preserve both context pointers and share the switch continuation.
 unsafe impl Jumpout<{ Switch::ID }> for Switch {
     #[unsafe(naked)]
-    #[unsafe(link_section = concat!(env!("KERNEL_PATCH_STORAGE_SECTION"), ".jumpout.offset"))]
+    #[unsafe(link_section = env!("KERNEL_PATCH_JUMPOUT_ANCHOR_SECTION"))]
     unsafe extern "custom" fn here() {
         forward!(Self::ID);
     }
@@ -153,7 +153,7 @@ unsafe impl Alternative<{ Switch::ID }> for Switch {}
 // `RAX`, `RCX`, `RDX`, and arithmetic flags may be clobbered. The stack is preserved.
 unsafe impl Jumpout<{ Restore::ID }> for Restore {
     #[unsafe(naked)]
-    #[unsafe(link_section = concat!(env!("KERNEL_PATCH_STORAGE_SECTION"), ".jumpout.offset"))]
+    #[unsafe(link_section = env!("KERNEL_PATCH_JUMPOUT_ANCHOR_SECTION"))]
     unsafe extern "custom" fn here() {
         alternative::template! {
             match Self::ID {

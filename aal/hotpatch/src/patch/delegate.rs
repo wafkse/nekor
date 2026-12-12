@@ -42,7 +42,12 @@ pub unsafe trait Delegated: Pod {
 /// returns its result. An unwind can propagate back to the original caller.
 /// Each CPU that can enter the adapter must satisfy the delegate's architectural
 /// prerequisites.
+///
+/// The adapter is in the heart so a call from a restricted root can reach a
+/// heart-resident delegate. The selected delegate and its dependencies must
+/// also be mapped under that root.
 #[inline]
+#[unsafe(link_section = env!("KERNEL_CODE_HEART_SECTION"))]
 pub(in crate::patch) extern "sysv64-unwind" fn trampoline<D>(target_param: D::Input) -> D::Output
 where
     D: Delegated,
