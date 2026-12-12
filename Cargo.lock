@@ -960,7 +960,18 @@ version = "0.1.0"
 name = "nekor-platform"
 version = "0.1.0"
 dependencies = [
+ "nekor-platform-attribute",
  "tokel",
+ "zerocopy",
+]
+
+[[package]]
+name = "nekor-platform-attribute"
+version = "0.1.0"
+dependencies = [
+ "proc-macro2",
+ "quote",
+ "syn 3.0.10",
 ]
 
 [[package]]

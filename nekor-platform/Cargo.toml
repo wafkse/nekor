@@ -12,7 +12,9 @@ categories.workspace = true
 build = "build.rs"
 
 [dependencies]
+nekor-platform-attribute.workspace = true
 tokel = { workspace = true }
+zerocopy.workspace = true
 
 [lints]
 workspace = true

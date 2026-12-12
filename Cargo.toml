@@ -28,6 +28,7 @@ members = [
   "nekor-hal",
   "nekor-miri",
   "nekor-platform",
+  "nekor-platform/nekor-platform-attribute",
   "nekor-primitive",
   "nekor-project",
   "nekor-project/nekor-project-core",
@@ -116,6 +117,7 @@ nekor-executor = { path = "nekor-executor" }
 nekor-hal = { path = "nekor-hal" }
 nekor-miri = { path = "nekor-miri" }
 nekor-platform = { path = "nekor-platform" }
+nekor-platform-attribute = { path = "nekor-platform/nekor-platform-attribute" }
 nekor-project = { path = "nekor-project" }
 nekor-register = { path = "nekor-register" }
 nekor-socal = { path = "nekor-socal" }
