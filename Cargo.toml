@@ -11,6 +11,7 @@ members = [
   "aal/interrupt",
   "aal/isolate",
   "aal/local",
+  "aal/local/nekor-aal-local-derive",
   "aal/signal",
   "boot/nekor-boot",
   "boot/nekor-multiboot2",
@@ -80,6 +81,7 @@ nekor-aal-feature = { path = "aal/feature" }
 nekor-aal-hotpatch = { path = "aal/hotpatch" }
 nekor-aal-isolate = { path = "aal/isolate" }
 nekor-aal-local = { path = "aal/local" }
+nekor-aal-local-derive = { path = "aal/local/nekor-aal-local-derive" }
 nekor-aal-signal = { path = "aal/signal" }
 nekor-backoff = { path = "nekor-backoff" }
 nekor-bitwise = { path = "nekor-bitwise" }

@@ -4,7 +4,6 @@ use core::{
     sync::atomic::{AtomicUsize, Ordering},
 };
 
-use nekor_aal::local::prelude::Area;
 use nekor_domain::prelude::{Zeroable, Zeroed};
 
 use crate::{domain::Cpu, limit::Cores};
@@ -45,9 +44,9 @@ impl Handout {
     ///
     /// # Safety
     ///
-    /// The identifier must be assigned to a single processor and installed in its per-CPU
-    /// [`Area`] before local storage is accessed. A processor allocating on another's behalf
-    /// must not use that identifier's local storage while the assigned processor is online.
+    /// For soundness purposes, the following must be satisfied:
+    ///
+    /// * The identifier must be assigned exclusively to one processor until it is revoked.
     #[inline]
     pub unsafe fn acquire(&self) -> Option<CoreId> {
         let Self(target_counter) = self;
@@ -108,17 +107,8 @@ impl Handout {
 /// The unique numeric identifier of a single processor core.
 #[derive(Debug, Clone, Copy, PartialEq, PartialOrd, Ord, Eq, Hash)]
 #[repr(transparent)]
-// NOTE(invariant): The stored identity comes from the handout counter or the current per-CPU area.
+// NOTE(invariant): The ordinal is below the configured processor capacity.
 pub struct CoreId(usize);
-
-impl CoreId {
-    /// Determine the [`CoreId`] of this processor core.
-    #[inline]
-    #[must_use]
-    pub fn mine() -> Self {
-        Self(Area::value(Area::read()))
-    }
-}
 
 impl Deref for CoreId {
     type Target = usize;

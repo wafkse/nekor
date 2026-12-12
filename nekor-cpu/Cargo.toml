@@ -28,9 +28,7 @@ maximum-core-count-4096 = []
 maximum-core-count-8192 = []
 
 [dependencies]
-nekor-aal = { workspace = true }
 nekor-domain = { workspace = true }
-nekor-structure = { workspace = true }
 
 
 [lints]

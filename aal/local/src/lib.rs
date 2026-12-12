@@ -1,19 +1,43 @@
-#![cfg_attr(not(any(test, miri, usermode)), no_std)]
+#![no_std]
 
-//! Access to a pointer-sized processor-local value.
+//! Type-oriented processor-local storage.
 //!
-//! [`area::Area`] stores an opaque value used by higher-level processor identity code. On
-//! the x86-64 kernel path it is read from or written to the word at `GS` offset zero. The
-//! platform must establish that segment base and its backing before these APIs are called.
-//! Usermode builds use a host thread-local cell instead, so that value follows the host
-//! thread and does not establish physical processor affinity.
+//! The [`Local` derive](derive@local::Local) emits a private initialized static in the
+//! platform's LOCAL input section. Rust assigns the static its link name. The
+//! linker collects the declarations into the template, and each accessor binds
+//! to its own declaration by symbol.
+//!
+//! Use `#[local(constructor = new, heart)]` for state that belongs in the
+//! page-isolated heart-local prefix. The ordinary accessor still requires the
+//! processor's full LOCAL mapping and trusted architectural base.
+//!
+//! The bootloader and machine entry must establish the permanent copy and its
+//! projection before ordinary code can access it.
+//!
+//! Kernel crates that declare LOCAL objects depend on `nekor-aal-local`
+//! directly. A declaration on a target with LOCAL projection looks like this.
+//!
+//! ```ignore
+//! use core::{cell::Cell, marker::PhantomData};
+//! use nekor_aal_local::local::Local;
+//!
+//! #[derive(Local)]
+//! #[local(constructor = new)]
+//! struct Counter(Cell<u32>, PhantomData<*mut ()>);
+//!
+//! impl Counter {
+//!     const fn new() -> Self {
+//!         Self(Cell::new(0), PhantomData)
+//!     }
+//! }
+//! ```
 
 pub mod arch;
-
-pub mod area;
+pub mod local;
+pub mod template;
 
 pub mod prelude {
-    //! A prelude to expose the most commonly-used items of this crate.
+    //! Declaration and duplication contracts for processor-local objects.
 
-    pub use crate::area::Area;
+    pub use crate::{local::Local, template::Template};
 }

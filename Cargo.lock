@@ -637,6 +637,16 @@ name = "nekor-aal-local"
 version = "0.1.0"
 dependencies = [
  "nekor-aal-arch",
+ "nekor-aal-local-derive",
+]
+
+[[package]]
+name = "nekor-aal-local-derive"
+version = "0.1.0"
+dependencies = [
+ "proc-macro2",
+ "quote",
+ "syn 3.0.10",
 ]
 
 [[package]]
@@ -912,9 +922,7 @@ dependencies = [
 name = "nekor-cpu"
 version = "0.1.0"
 dependencies = [
- "nekor-aal",
  "nekor-domain",
- "nekor-structure",
 ]
 
 [[package]]

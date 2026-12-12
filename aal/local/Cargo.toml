@@ -9,12 +9,11 @@ readme.workspace = true
 keywords.workspace = true
 categories.workspace = true
 
-[features]
-
 [dependencies]
+nekor-aal-local-derive.workspace = true
 
-[dependencies.nekor-aal-arch]
-workspace = true
+[target.'cfg(all(target_arch = "x86_64", target_os = "none"))'.dependencies]
+nekor-aal-arch.workspace = true
 
 [lints]
 workspace = true
