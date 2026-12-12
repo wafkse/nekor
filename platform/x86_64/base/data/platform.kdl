@@ -166,6 +166,15 @@ kernel {
             start "__nekor_local_start"
             end "__nekor_local_end"
         }
+
+        heart {
+            section-name ".nekor.heart.local"
+
+            symbol {
+                start "__nekor_local_heart_start"
+                end "__nekor_local_heart_end"
+            }
+        }
     }
 
     // Kernel code section.
@@ -175,6 +184,15 @@ kernel {
         symbol {
             start "__nekor_code_start"
             end "__nekor_code_end"
+        }
+
+        heart {
+            section-name ".nekor.heart.code"
+
+            symbol {
+                start "__nekor_heart_code_start"
+                end "__nekor_heart_code_end"
+            }
         }
     }
 
@@ -187,12 +205,30 @@ kernel {
             end "__nekor_data_end"
         }
 
+        heart {
+            section-name ".nekor.heart.data"
+
+            symbol {
+                start "__nekor_heart_data_start"
+                end "__nekor_heart_data_end"
+            }
+        }
+
         zeroed {
             section-name ".nekor.data.zeroed"
 
             symbol {
                 start "__nekor_data_zeroed_start"
                 end "__nekor_data_zeroed_end"
+            }
+
+            heart {
+                section-name ".nekor.heart.data.zeroed"
+
+                symbol {
+                    start "__nekor_heart_data_zeroed_start"
+                    end "__nekor_heart_data_zeroed_end"
+                }
             }
         }
 
@@ -202,6 +238,15 @@ kernel {
             symbol {
                 start "__nekor_data_readonly_start"
                 end "__nekor_data_readonly_end"
+            }
+
+            heart {
+                section-name ".nekor.heart.data.readonly"
+
+                symbol {
+                    start "__nekor_heart_data_readonly_start"
+                    end "__nekor_heart_data_readonly_end"
+                }
             }
         }
     }
@@ -219,6 +264,15 @@ kernel {
                 start "__nekor_hot_code_start"
                 end "__nekor_hot_code_end"
             }
+
+            heart {
+                section-name ".nekor.heart.hot.code"
+
+                symbol {
+                    start "__nekor_heart_hot_code_start"
+                    end "__nekor_heart_hot_code_end"
+                }
+            }
         }
 
         // Hot data section.
@@ -229,6 +283,15 @@ kernel {
             symbol {
                 start "__nekor_hot_data_start"
                 end "__nekor_hot_data_end"
+            }
+
+            heart {
+                section-name ".nekor.heart.hot.data"
+
+                symbol {
+                    start "__nekor_heart_hot_data_start"
+                    end "__nekor_heart_hot_data_end"
+                }
             }
         }
     }
@@ -265,6 +328,15 @@ kernel {
                     start "__nekor_schedule_interrupt_code_start"
                     end "__nekor_schedule_interrupt_code_end"
                 }
+
+                heart {
+                    section-name ".nekor.heart.schedule.interrupt.code"
+
+                    symbol {
+                        start "__nekor_heart_schedule_interrupt_code_start"
+                        end "__nekor_heart_schedule_interrupt_code_end"
+                    }
+                }
             }
 
             // Interrupt data section.
@@ -274,6 +346,15 @@ kernel {
                 symbol {
                     start "__nekor_schedule_interrupt_data_start"
                     end "__nekor_schedule_interrupt_data_end"
+                }
+
+                heart {
+                    section-name ".nekor.heart.schedule.interrupt.data"
+
+                    symbol {
+                        start "__nekor_heart_schedule_interrupt_data_start"
+                        end "__nekor_heart_schedule_interrupt_data_end"
+                    }
                 }
             }
         }
@@ -288,6 +369,15 @@ kernel {
             start "__nekor_patch_start"
             end "__nekor_patch_end"
         }
+
+        heart {
+            section-name ".nekor.heart.hotpatch"
+
+            symbol {
+                start "__nekor_heart_patch_start"
+                end "__nekor_heart_patch_end"
+            }
+        }
     }
 
     // Data section for the Domain system.
@@ -296,6 +386,11 @@ kernel {
     // data.
     domain {
         section-name ".nekor.domain"
+
+        symbol {
+            start "__nekor_domain_start"
+            end "__nekor_domain_end"
+        }
     }
 }
 

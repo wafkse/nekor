@@ -5,17 +5,259 @@
 /* WARNING: The linker can be a bit moronic and include pure data sections in non-corresponding program
    segments with completely wrong protection flags. This usually happens with a non-pinned `nightly` rustc. */
 
+
+SECTIONS {
+  /* NOTE: Interrupt entry and return code available under restricted mappings. */
+  {{ kernel.schedule.interrupt.code.heart["section-name"] }} :
+  ALIGN({{ arch.page.size.normal }}) {
+    {{ kernel.schedule.interrupt.code.heart.symbol.start }} = .;
+
+    KEEP(
+      INPUT_SECTION_FLAGS(SHF_ALLOC & SHF_EXECINSTR)
+      *(SORT_BY_NAME(
+        {{ kernel.schedule.interrupt.code.heart["section-name"] }}
+        {{ kernel.schedule.interrupt.code.heart["section-name"] }}.*
+      ))
+    )
+
+    . = ALIGN({{ arch.page.size.normal }});
+    {{ kernel.schedule.interrupt.code.heart.symbol.end }} = .;
+  }
+  /* NOTE: Ordinary interrupt code outside the restricted entry path. */
+  {{ kernel.schedule.interrupt.code["section-name"] }} :
+  ALIGN({{ arch.page.size.normal }}) {
+    {{ kernel.schedule.interrupt.code.symbol.start }} = .;
+
+    KEEP(
+      INPUT_SECTION_FLAGS(SHF_ALLOC & SHF_EXECINSTR)
+      *(SORT_BY_NAME(
+        {{ kernel.schedule.interrupt.code["section-name"] }}
+        {{ kernel.schedule.interrupt.code["section-name"] }}.*
+      ))
+    )
+
+    . = ALIGN({{ arch.page.size.normal }});
+    {{ kernel.schedule.interrupt.code.symbol.end }} = .;
+  }
+  /* NOTE: Frequently executed code available during restricted entry. */
+  {{ kernel.hot.code.heart["section-name"] }} :
+  ALIGN({{ arch.page.size.normal }}) {
+    {{ kernel.hot.code.heart.symbol.start }} = .;
+
+    KEEP(
+      INPUT_SECTION_FLAGS(SHF_ALLOC & SHF_EXECINSTR)
+      *(SORT_BY_ALIGNMENT(SORT_BY_NAME(
+        {{ kernel.hot.code.heart["section-name"] }}
+        {{ kernel.hot.code.heart["section-name"] }}.*
+      )))
+    )
+
+    . = ALIGN({{ arch.page.size.normal }});
+    {{ kernel.hot.code.heart.symbol.end }} = .;
+  }
+  /* NOTE: Ordinary hot code. */
+  {{ kernel.hot.code["section-name"] }} :
+  ALIGN({{ arch.page.size.normal }}) {
+    {{ kernel.hot.code.symbol.start }} = .;
+
+    KEEP(
+      INPUT_SECTION_FLAGS(SHF_ALLOC & SHF_EXECINSTR)
+      *(SORT_BY_ALIGNMENT(SORT_BY_NAME(
+        {{ kernel.hot.code["section-name"] }}
+        {{ kernel.hot.code["section-name"] }}.*
+      )))
+    )
+
+    . = ALIGN({{ arch.page.size.normal }});
+    {{ kernel.hot.code.symbol.end }} = .;
+  }
+  /* NOTE: Code needed before full supervisor mapping restoration. */
+  {{ kernel.code.heart["section-name"] }} :
+  ALIGN({{ arch.page.size.normal }}) {
+    {{ kernel.code.heart.symbol.start }} = .;
+
+    KEEP(
+      INPUT_SECTION_FLAGS(SHF_ALLOC & SHF_EXECINSTR)
+      *(SORT_BY_NAME(
+        {{ kernel.code.heart["section-name"] }}
+        {{ kernel.code.heart["section-name"] }}.*
+      ))
+    )
+
+    . = ALIGN({{ arch.page.size.normal }});
+    {{ kernel.code.heart.symbol.end }} = .;
+  }
+  /* NOTE: Ordinary kernel code. */
+  {{ kernel.code["section-name"] }} :
+  ALIGN({{ arch.page.size.normal }}) {
+    {{ kernel.code.symbol.start }} = .;
+
+    KEEP(
+      INPUT_SECTION_FLAGS(SHF_ALLOC & SHF_EXECINSTR)
+      *(SORT_BY_NAME(
+        {{ kernel.code["section-name"] }}
+        {{ kernel.code["section-name"] }}.*
+      ))
+    )
+
+    . = ALIGN({{ arch.page.size.normal }});
+    {{ kernel.code.symbol.end }} = .;
+  }
+} INSERT BEFORE .text;
+
+SECTIONS {
+  /* NOTE: Immutable tables and other read-only data used by heart code. */
+  {{ kernel.data.readonly.heart["section-name"] }} :
+  ALIGN({{ arch.page.size.normal }}) {
+    {{ kernel.data.readonly.heart.symbol.start }} = .;
+
+    KEEP(
+      *(SORT_BY_NAME(
+        {{ kernel.data.readonly.heart["section-name"] }}
+        {{ kernel.data.readonly.heart["section-name"] }}.*
+      ))
+    )
+
+    . = ALIGN({{ arch.page.size.normal }});
+    {{ kernel.data.readonly.heart.symbol.end }} = .;
+  }
+  /* NOTE: Ordinary read-only data. */
+  {{ kernel.data.readonly["section-name"] }} :
+  ALIGN({{ arch.page.size.normal }}) {
+    {{ kernel.data.readonly.symbol.start }} = .;
+
+    KEEP(*(SORT_BY_NAME({{ kernel.data.readonly["section-name"] }} {{ kernel.data.readonly["section-name"] }}.*)))
+
+    . = ALIGN({{ arch.page.size.normal }});
+    {{ kernel.data.readonly.symbol.end }} = .;
+  }
+
+  /* NOTE: Keep template placement separate from the host's operating-system TLS. */
+  {{ kernel.local["section-name"] }} :
+  ALIGN({{ arch.page.size.normal }}) {
+    {{ kernel.local.symbol.start }} = .;
+    {{ kernel.local.heart.symbol.start }} = .;
+    KEEP(*(SORT_BY_NAME({{ kernel.local.heart["section-name"] }} {{ kernel.local.heart["section-name"] }}.*)))
+    . = ALIGN({{ arch.page.size.normal }});
+    {{ kernel.local.heart.symbol.end }} = .;
+    KEEP(*(SORT_BY_NAME({{ kernel.local["section-name"] }} {{ kernel.local["section-name"] }}.*)))
+    {{ kernel.local.symbol.end }} = .;
+    . = ALIGN({{ arch.page.size.normal }});
+  }
+} INSERT AFTER .rodata;
+
 /* NOTE: This is the ad-hoc section command for all read-write data. */
 SECTIONS {
+  /* NOTE: Interrupt routing data needed during restricted entry. */
+  {{ kernel.schedule.interrupt.data.heart["section-name"] }} :
+  ALIGN({{ arch.page.size.normal }}) {
+    {{ kernel.schedule.interrupt.data.heart.symbol.start }} = .;
+
+    KEEP(
+      *(SORT_BY_NAME(
+        {{ kernel.schedule.interrupt.data.heart["section-name"] }}
+        {{ kernel.schedule.interrupt.data.heart["section-name"] }}.*
+      ))
+    )
+
+    . = ALIGN({{ arch.page.size.normal }});
+    {{ kernel.schedule.interrupt.data.heart.symbol.end }} = .;
+  }
+  /* NOTE: Ordinary interrupt data outside the restricted entry path. */
+  {{ kernel.schedule.interrupt.data["section-name"] }} :
+  ALIGN({{ arch.page.size.normal }}) {
+    {{ kernel.schedule.interrupt.data.symbol.start }} = .;
+
+    KEEP(
+      *(SORT_BY_NAME(
+        {{ kernel.schedule.interrupt.data["section-name"] }}
+        {{ kernel.schedule.interrupt.data["section-name"] }}.*
+      ))
+    )
+
+    . = ALIGN({{ arch.page.size.normal }});
+    {{ kernel.schedule.interrupt.data.symbol.end }} = .;
+  }
+  /* NOTE: Frequently accessed writable state used by heart code. */
+  {{ kernel.hot.data.heart["section-name"] }} :
+  ALIGN({{ arch.page.size.normal }}) {
+    {{ kernel.hot.data.heart.symbol.start }} = .;
+
+    KEEP(*(SORT_BY_NAME({{ kernel.hot.data.heart["section-name"] }} {{ kernel.hot.data.heart["section-name"] }}.*)))
+
+    . = ALIGN({{ arch.page.size.normal }});
+    {{ kernel.hot.data.heart.symbol.end }} = .;
+  }
+  /* NOTE: Ordinary hot data. */
+  {{ kernel.hot.data["section-name"] }} :
+  ALIGN({{ arch.page.size.normal }}) {
+    {{ kernel.hot.data.symbol.start }} = .;
+
+    KEEP(*(SORT_BY_NAME({{ kernel.hot.data["section-name"] }} {{ kernel.hot.data["section-name"] }}.*)))
+
+    . = ALIGN({{ arch.page.size.normal }});
+    {{ kernel.hot.data.symbol.end }} = .;
+  }
+  /* NOTE: Initialized writable state needed under restricted mappings. */
+  {{ kernel.data.heart["section-name"] }} :
+  ALIGN({{ arch.page.size.normal }}) {
+    {{ kernel.data.heart.symbol.start }} = .;
+
+    KEEP(*({{ kernel.data.heart["section-name"] }}))
+
+    . = ALIGN({{ arch.page.size.normal }});
+    {{ kernel.data.heart.symbol.end }} = .;
+  }
+  /* NOTE: Ordinary initialized data. */
+  {{ kernel.data["section-name"] }} :
+  ALIGN({{ arch.page.size.normal }}) {
+    {{ kernel.data.symbol.start }} = .;
+
+    KEEP(*({{ kernel.data["section-name"] }}))
+
+    . = ALIGN({{ arch.page.size.normal }});
+    {{ kernel.data.symbol.end }} = .;
+  }
+  /* NOTE: Scheduler queue registrations used during ordinary execution. */
+  {{ kernel.schedule.queue["section-name"] }} :
+  ALIGN({{ arch.page.size.normal }}) {
+    {{ kernel.schedule.queue.symbol.start }} = .;
+
+    KEEP(*(SORT_BY_NAME({{ kernel.schedule.queue["section-name"] }} {{ kernel.schedule.queue["section-name"] }}.*)))
+
+    . = ALIGN({{ arch.page.size.normal }});
+    {{ kernel.schedule.queue.symbol.end }} = .;
+  }
+  /* NOTE: Scheduler Isolate storage used during ordinary execution. */
+  {{ kernel.schedule.isolate["section-name"] }} :
+  ALIGN({{ arch.page.size.normal }}) {
+    {{ kernel.schedule.isolate.symbol.start }} = .;
+
+    KEEP(*(SORT_BY_NAME({{ kernel.schedule.isolate["section-name"] }} {{ kernel.schedule.isolate["section-name"] }}.*)))
+
+    . = ALIGN({{ arch.page.size.normal }});
+    {{ kernel.schedule.isolate.symbol.end }} = .;
+  }
+
   /*
     NOTE: Keep patch code and metadata together in writable RAM supplied by
     the host loader. The patch slots make this section executable.
 
     Page boundaries isolate its protection requirements from ordinary data.
   */
-  {{ kernel.patch["section-name"] }}
-  ALIGN({{ arch.page.size.normal }}) :
-  AT(ADDR({{ kernel.patch["section-name"] }}) - {{ layout.base - layout["physical-base"] }}) {
+  /* NOTE: Patch sites, alternatives and support data used by heart code. */
+  {{ kernel.patch.heart["section-name"] }} :
+  ALIGN({{ arch.page.size.normal }}) {
+    {{ kernel.patch.heart.symbol.start }} = .;
+
+    KEEP(*(SORT_BY_NAME({{ kernel.patch.heart["section-name"] }} {{ kernel.patch.heart["section-name"] }}.*)))
+
+    . = ALIGN({{ arch.page.size.normal }});
+    {{ kernel.patch.heart.symbol.end }} = .;
+  }
+  {{ kernel.patch["section-name"] }} :
+  AT(ADDR({{ kernel.patch["section-name"] }}) - {{ layout.base - layout["physical-base"] }})
+  ALIGN({{ arch.page.size.normal }}) {
     {{ kernel.patch.symbol.start }} = .;
 
     KEEP(*(SORT_BY_NAME({{ kernel.patch["section-name"] }} {{ kernel.patch["section-name"] }}.*)))
@@ -34,11 +276,34 @@ SECTIONS {
   {{ kernel.domain["section-name"] }}
   ALIGN({{ arch.page.size.normal }}) :
   AT(ADDR({{ kernel.domain["section-name"] }}) - {{ layout.base - layout["physical-base"] }}) {
+    {{ kernel.domain.symbol.start }} = .;
     /* NOTE: Each input section contains shared storage with per-type alignment. */
     KEEP(*(SORT_BY_ALIGNMENT({{ kernel.domain["section-name"] }})))
+    {{ kernel.domain.symbol.end }} = .;
   }
 
 
-} INSERT AFTER .data
+} INSERT AFTER .data;
 
-/* TODO: Finish this */
+SECTIONS {
+  /* NOTE: Zero-initialized writable heart state. The file carries no initializer for this section. */
+  {{ kernel.data.zeroed.heart["section-name"] }} (NOLOAD) :
+  ALIGN({{ arch.page.size.normal }}) {
+    {{ kernel.data.zeroed.heart.symbol.start }} = .;
+
+    KEEP(*(SORT_BY_NAME({{ kernel.data.zeroed.heart["section-name"] }} {{ kernel.data.zeroed.heart["section-name"] }}.*)))
+
+    . = ALIGN({{ arch.page.size.normal }});
+    {{ kernel.data.zeroed.heart.symbol.end }} = .;
+  }
+  /* NOTE: Ordinary zero-initialized data. */
+  {{ kernel.data.zeroed["section-name"] }} (NOLOAD) :
+  ALIGN({{ arch.page.size.normal }}) {
+    {{ kernel.data.zeroed.symbol.start }} = .;
+
+    KEEP(*(SORT_BY_NAME({{ kernel.data.zeroed["section-name"] }} {{ kernel.data.zeroed["section-name"] }}.*)))
+
+    . = ALIGN({{ arch.page.size.normal }});
+    {{ kernel.data.zeroed.symbol.end }} = .;
+  }
+} INSERT AFTER .bss;
