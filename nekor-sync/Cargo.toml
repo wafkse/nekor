@@ -19,6 +19,9 @@ nekor-primitive = { workspace = true }
 nekor-bitwise = { workspace = true }
 nekor-backoff = { workspace = true }
 
+[target.'cfg(target_os = "none")'.dependencies]
+nekor-aal-local = { workspace = true }
+
 [dev-dependencies]
 criterion = { workspace = true }
 nekor-aal-hotpatch = { workspace = true }

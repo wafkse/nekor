@@ -1030,6 +1030,7 @@ dependencies = [
  "criterion",
  "nekor-aal-cache",
  "nekor-aal-hotpatch",
+ "nekor-aal-local",
  "nekor-aal-signal",
  "nekor-backoff",
  "nekor-bitwise",
