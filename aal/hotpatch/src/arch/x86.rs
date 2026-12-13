@@ -1,6 +1,6 @@
 //! `x86` architecture support.
 
-use core::{convert::Infallible, mem};
+use core::{convert, mem};
 
 use nekor_aal_arch::x86::serialize::{IRet, Serialize};
 use nekor_aal_feature::{
@@ -13,7 +13,8 @@ use crate::cmc::Target;
 
 /// An architecture-specific implementation for the abstract *CMC-Publish*
 /// operation.
-pub struct PublishX86(!);
+// NOTE(invariant): The private field makes this operation namespace uninhabited.
+pub struct PublishX86(convert::Infallible);
 
 impl PublishX86 {
     /// Serialize this processor with `serialize` when supported, or a self-return.
@@ -40,26 +41,48 @@ impl PublishX86 {
 
 /// An architecture-specific implementation for the abstract *CMC-Acquire*
 /// operation.
-pub enum AcquireX86 {
-    /// An impossible marker variant; this type is used only as a namespace.
-    __Variant(Infallible),
-}
+// NOTE(invariant): The private field makes this operation namespace uninhabited.
+pub struct AcquireX86(convert::Infallible);
 
 /// The eight-byte x86 diversion instruction image.
 ///
 /// The word encodes a five-byte `jmp rel32` followed by `ud2` and `nop`.
 #[derive(Debug, Hash)]
 #[repr(transparent)]
-// NOTE(invariant): The word contains the architecture-specific diversion instruction image.
+// NOTE(invariant): The native bytes encode `jmp rel32` followed by `ud2` and `nop`.
 pub struct Diversion(
     /// The instruction bytes as a native word for atomic slot access.
-    // NOTE(rationale): The delegate and jumpout patchsites share this encoding.
-    pub(crate)  u64,
+    u64,
 );
 
-/// An uninhabited enum to serve as a namespace for `x86{,-64}`-specific
-/// constants.
-pub struct X86(!);
+impl Diversion {
+    /// A diversion constructed from a native instruction word.
+    ///
+    /// # Safety
+    ///
+    /// For soundness purposes, the following must be satisfied:
+    ///
+    /// * The supplied word's native bytes must encode a five-byte `jmp rel32` followed by `ud2` and
+    ///   `nop`.
+    #[inline]
+    #[must_use]
+    pub const unsafe fn new_unchecked(target_word: u64) -> Self {
+        Self(target_word)
+    }
+
+    /// The instruction bytes as a native word for atomic slot access.
+    #[inline]
+    #[must_use]
+    pub const fn word(&self) -> u64 {
+        let &Self(target_word) = self;
+
+        target_word
+    }
+}
+
+/// A namespace for x86 and x86-64 instruction encodings.
+// NOTE(invariant): The private field makes this instruction namespace uninhabited.
+pub struct X86(convert::Infallible);
 
 impl X86 {
     /// The end bit index for the 32-bit relative immediate operand of a `jmp

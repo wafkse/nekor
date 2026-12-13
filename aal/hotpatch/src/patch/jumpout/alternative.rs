@@ -2,7 +2,7 @@
 
 use crate::patch::jumpout::Jumpout;
 
-/// A jumpout with two resident instruction streams that share a continuation.
+/// A jumpout with two linked instruction streams that share a continuation.
 ///
 /// # Safety
 ///
@@ -10,7 +10,7 @@ use crate::patch::jumpout::Jumpout;
 ///
 /// * The anchor record and executable selector must conform to the target architecture's
 ///   alternative layout.
-/// * The selector must start with an encoding for one of the two resident streams.
+/// * The selector must initially jump to one of the two streams.
 /// * Both streams must satisfy the jumpout's architectural contract.
 ///
 /// *Note.* This builds on top of [`Jumpout`]. See its documentation for additional information.

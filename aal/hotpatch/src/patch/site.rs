@@ -88,7 +88,11 @@ where
 
             JmpRel32Mut::wrap(&mut encoded_instr).merge(relative_address);
 
-            Diversion(encoded_instr)
+            // SAFETY:
+            //
+            // * The template encodes `jmp rel32`, `ud2`, and `nop`. The merge changes only the
+            //   displacement of `jmp rel32`.
+            unsafe { Diversion::new_unchecked(encoded_instr) }
         };
     }
 }
@@ -154,17 +158,22 @@ where
 
         // SAFETY: Patch storage and delegate code use the small code model, so
         // their relative displacement is representable by `jmp rel32`.
-        let Diversion(diversion_sequence) = unsafe { Template::assemble(target_template, self) };
+        let diversion = unsafe { Template::assemble(target_template, self) };
 
-        atomic_variable
-            .compare_exchange(
-                atomic_variable.load(Ordering::Acquire),
-                diversion_sequence,
-                Ordering::AcqRel,
-                Ordering::Acquire,
-            )
-            .map(Diversion)
-            .map_err(Diversion)
+        let previous_word = atomic_variable.compare_exchange(
+            atomic_variable.load(Ordering::Acquire),
+            diversion.word(),
+            Ordering::AcqRel,
+            Ordering::Acquire,
+        );
+
+        // SAFETY:
+        //
+        // * Both outcomes return a word observed in the patchsite. Its initial assembly and all
+        //   updates through `stale` use the `jmp rel32`, `ud2`, `nop` encoding.
+        let previous_diversion = |word| unsafe { Diversion::new_unchecked(word) };
+
+        previous_word.map(previous_diversion).map_err(previous_diversion)
     }
 
     // TODO: Finish modeling the CMC-Publish and CMC-Acquire model.
@@ -195,7 +204,7 @@ where
     /// The installed delegate must satisfy the input and output contract of
     /// `T`. The calling CPU must satisfy its architectural requirements.
     ///
-    /// The patch slot must divert to resident delegate code.
+    /// The patch slot must target delegate code mapped in the caller's address space.
     ///
     /// Assembly callers must supply the System V ABI state for `T::Target`.
     /// The jump preserves that state and the caller's return address.
@@ -217,7 +226,7 @@ where
     pub fn run(target_value: <T::Target as Delegated>::Input) -> <T::Target as Delegated>::Output {
         // SAFETY: Every diversion targets an adapter with this System V unwind signature.
         //
-        // Installation preserves the delegate's admission and lifetime contract.
+        // Installation establishes the CPU requirements and keeps the selected code mapped.
         unsafe { Self::trampoline(target_value) }
     }
 

@@ -211,7 +211,7 @@ pub mod alternative {
         sync::atomic::{AtomicU64, Ordering},
     };
 
-    use nekor_aal_agnostic::rel_ptr::RelPtrMut;
+    use nekor_aal_agnostic::{alignment::Alignment, rel_ptr::RelPtrMut};
 
     pub use crate::__nekor_jumpout_alternative as template;
     use crate::{
@@ -268,6 +268,10 @@ pub mod alternative {
     impl AlternativeRecord {
         /// Replace the eight-byte diversion at the patchzone base with the selected jump word.
         ///
+        /// # Panics
+        ///
+        /// Panics if aligning the anchor address would overflow the address space.
+        ///
         /// # Safety
         ///
         /// For soundness purposes, the following must be satisfied:
@@ -278,17 +282,18 @@ pub mod alternative {
         ///   cross-modifying-code requirements.
         /// * Each stream must remain valid while a processor could still execute it.
         #[inline]
-        pub unsafe fn select<J, const ID: u128>(target: Stream)
+        pub unsafe fn select<J, const ID: u128>(target_stream: Stream)
         where
             J: Alternative<ID>,
         {
             let target_address = J::here as *mut Self;
-            let alignment = target_address.cast::<u8>().align_offset(mem::align_of::<Self>());
+            let aligned_address = Alignment::<{ mem::align_of::<Self>() }>::checked_up(target_address.addr())
+                .expect("the aligned record lies within the anchor");
 
             // SAFETY:
             //
             // * The function address is non-null and the aligned record lies within the anchor.
-            let target_address = unsafe { NonNull::new_unchecked(target_address.wrapping_byte_add(alignment)) };
+            let target_address = unsafe { NonNull::new_unchecked(target_address.with_addr(aligned_address)) };
 
             // SAFETY:
             //
@@ -303,7 +308,7 @@ pub mod alternative {
 
             let target_patchzone = RelPtrMut::base(Pin::static_ref(target_patchzone));
 
-            let &Diversion(target_value) = match target {
+            let diversion = match target_stream {
                 Stream::Default => normal_jump,
                 Stream::Alternate => alternate_jump,
             };
@@ -312,7 +317,7 @@ pub mod alternative {
             //
             // * The implementation supplies an initialized, aligned selector. The caller provides
             //   writable storage and publishes the instruction update.
-            unsafe { AtomicU64::from_ptr(target_patchzone.cast()) }.store(target_value, Ordering::Release);
+            unsafe { AtomicU64::from_ptr(target_patchzone.cast()) }.store(diversion.word(), Ordering::Release);
         }
     }
 
@@ -342,8 +347,8 @@ pub mod alternative {
 
 /// Emit the body of an alternative's naked `Jumpout::here` function.
 ///
-/// The `match` clause names the Jumpout ID and both resident instruction streams.
-/// The alternate arm's guard selects the initial stream. The optional `use(...)`
+/// The `match` clause names the Jumpout ID and the two instruction streams emitted in the
+/// patchzone. The alternate arm's guard selects the initial stream. The optional `use(...)`
 /// clause supplies assembly operands. Each stream ends in a generated jump to the
 /// backward symbol.
 ///

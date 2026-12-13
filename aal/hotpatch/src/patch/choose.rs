@@ -2,12 +2,15 @@
 
 use core::{ffi, fmt, marker, mem, pin::Pin, ptr::NonNull};
 
-use nekor_aal_agnostic::rel_ptr::RelPtrMut;
+use nekor_aal_agnostic::{alignment::Alignment, rel_ptr::RelPtrMut};
 
 use crate::patch::{
     delegate::{self, Delegated, Delegator},
     site::{Patch, Patchsite, Template},
 };
+
+/// The patchsite anchor alignment for a relative pointer to a sized type.
+type PatchsiteAlignment = Alignment<{ mem::align_of::<RelPtrMut<()>>() }>;
 
 /// A chosen [`Delegated`] template for a specific [`Delegator`] `D`.
 #[repr(transparent)]
@@ -42,22 +45,22 @@ where
     }
 
     /// Determine the [`Patchsite`] for the [`Delegator`].
+    ///
+    /// # Panics
+    ///
+    /// Panics if aligning the anchor address would overflow the address space.
     #[inline]
     #[must_use]
     pub fn patchsite() -> Pin<&'static Patchsite<D, I, O>> {
         let target_patchsite = Patch::<D, D::Value>::patchsite as *const ffi::c_void;
 
         let target_address: *mut RelPtrMut<Patchsite<D, I, O>> = target_patchsite.cast_mut().cast();
+        let aligned_address = PatchsiteAlignment::checked_up(target_address.addr())
+            .expect("the aligned relative pointer lies within the anchor");
 
         // SAFETY: The pointer has been sourced from a function pointer, which
         // cannot be null.
-        let target_address = unsafe {
-            let aligned_address_offset = target_address
-                .cast::<u8>()
-                .align_offset(mem::align_of::<RelPtrMut<Patchsite<D, I, O>>>());
-
-            NonNull::new_unchecked(target_address.wrapping_byte_add(aligned_address_offset))
-        };
+        let target_address = unsafe { NonNull::new_unchecked(target_address.with_addr(aligned_address)) };
 
         // SAFETY: The pointer is aligned and will be valid for the rest of the
         // program, as it resides in a handwritten inline assembler section.
