@@ -127,32 +127,30 @@ impl IRetFrame {
 }
 
 detail::context!(
-    /// An architectural context for the `x86-64` architecture.
+    /// The x86-64 machine context used to resume a SysV64 call.
     ///
-    /// This contains all the captured state from an individual thread of execution.
+    /// It contains the general-purpose registers, FS and GS bases, and the interrupt return
+    /// frame. Extended processor state and the lifetime of the stack belong to the caller.
     ///
-    /// # What is an architectural context?
-    ///
-    /// An architectural context is the structure that principally identifies a particular execution
-    /// context in Nekor.
-    ///
-    /// # Self-captured Machine Contexts
+    /// # Saving and resuming a call
     ///
     /// The initial path enters the callback while [`Context::save`] stays suspended. Restoring
-    /// the saved image completes that call through an assembly return sequence. The caller
+    /// the saved context completes that call through an assembly return sequence. The caller
     /// therefore observes a single return, with execution continuing after `save`.
     ///
     /// The callback shares the caller's stack. Resumption ends its execution and allows its stack
     /// space to be reused. State needed afterward must outlive the callback, and any required
     /// cleanup must finish before resumption, including cleanup through `Drop`.
     ///
-    /// Copying the image preserves references to the same stack and storage. Independent execution
+    /// Copying the context preserves references to the same stack and storage. Independent execution
     /// requires its own stack, entry point, and entry arguments.
+    ///
+    /// # Layout
+    ///
+    /// Register transfers derive their instruction offsets from the field layout of `Context`.
 
     #[derive(Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
     #[repr(C, align(8))]
-    // NOTE(invariant): The instruction-level implementation of GPR context switches make use of this
-    // layout, exactly.
     pub struct Context {
         /// The "gs" extended segment register base address.
         gsbase: Base,
@@ -234,6 +232,7 @@ impl fmt::Debug for Context {
                     ss,
                 },
         } = self;
+
         let RawRflags(rflags) = RawRflags::take(rflags);
 
         write!(
@@ -887,7 +886,7 @@ mod detail {
                             "movq %rax, {fs_base_offset}(%rdi)",
                             "movq %rdx, {gs_base_offset}(%rdi)",
 
-                            // NOTE: Recover the typed callback and argument from the saved image.
+                            // NOTE: Recover the typed callback and argument from the saved context.
                             // Align the stack before entering the callback through its SysV64 ABI.
                             "movq {rsi_offset}(%rdi), %rax",
                             "movq {rdx_offset}(%rdi), %rsi",
@@ -918,19 +917,24 @@ mod detail {
 
                     /// Suspend the current SysV64 call and resume the destination with `iretq`.
                     ///
-                    /// The source receives the register image at entry, with the return address in
+                    /// The source receives the registers at entry, with the return address in
                     /// `RIP` and the post-call stack pointer in `RSP`. The call returns when a later
-                    /// switch resumes that image.
+                    /// switch restores the saved context.
                     ///
                     /// # Safety
+                    ///
+                    /// For soundness purposes, the following must be satisfied:
                     ///
                     /// * The source must point to aligned, exclusively writable `Context` storage.
                     ///   The destination must be a separate, initialized `Context` with canonical
                     ///   FS and GS bases. Keep both accessible through the switch.
                     /// * Leave room for the `iretq` frame on the outgoing stack without overlapping
-                    ///   either context. Keep the suspended call frame and its borrows alive. The
-                    ///   return frame must be valid in the current address space and at the current
-                    ///   privilege level.
+                    ///   either context. The return frame must be valid in the current address space
+                    ///   and at the current privilege level.
+                    /// * The destination must have a writable stack with enough space for execution
+                    ///   and any events delivered on that stack. Keep the memory mapped and reserved
+                    ///   for that execution, including while it is suspended, until it can no longer
+                    ///   resume. Keep suspended call frames and their borrows alive on both stacks.
                     /// * Enter at CPL0 when using the MSR paths. When using an `FSGSBASE`
                     ///   path, the CPU must support the instructions and `CR4.FSGSBASE` must be set.
                     /// * Disable shadow stacks. Keep the floating-point control state and any other
@@ -1023,30 +1027,37 @@ mod detail {
     pub(in crate::arch::x86_64::context) use save;
 }
 
-#[cfg(all(test, not(miri)))]
+#[cfg(test)]
+#[cfg(not(miri))]
 #[cfg(usermode)]
 mod tests {
+    //! Native SysV64 context-transfer fixtures.
+    //!
+    //! The host must enable `FSGSBASE` instructions for user-mode execution.
+
     use core::{mem, ptr::NonNull};
 
     use nekor_aal_arch::x86_64::instruction::fsgsbase::{rdfsbase, rdgsbase};
 
     use super::{Base, Context, Gpr};
+    use crate::arch::x86_64::stack::Entry;
 
     /// The context storage and observations shared with the child.
-    // NOTE(invariant): Both context pointers and the child stack stay live until the test finishes.
+    ///
+    /// The test keeps both context allocations and the child stack live until the last switch.
     struct Exchange {
         /// The context of the suspended test.
-        target_parent: NonNull<Context>,
+        pub target_parent: NonNull<Context>,
         /// The child's saved context.
-        target_child: NonNull<Context>,
+        pub target_child: NonNull<Context>,
         /// The initial child stack pointer.
-        target_stack_pointer: Gpr,
+        pub target_stack_pointer: Gpr,
         /// The child's GS base.
-        target_gsbase: Base,
+        pub target_gsbase: Base,
         /// The number of times the child yielded.
-        target_visit: u32,
+        pub target_visit: u32,
         /// The GS base observed before yielding.
-        target_observed_gsbase: Base,
+        pub target_observed_gsbase: Base,
     }
 
     /// Enter the child using a copy of the saved parent context.
@@ -1057,15 +1068,18 @@ mod tests {
         let target_exchange = target_argument.expect("the test supplies an exchange").as_ptr();
         let mut target_discard = mem::MaybeUninit::<Context>::uninit();
 
-        // SAFETY: `save` initialized the parent image. The exchange, child storage, and stack
+        // SAFETY: `save` initialized the parent context. The exchange, child context, and stack
         // belong to the suspended test. This callback has no resources requiring cleanup.
         unsafe {
             let mut target_child = target_context.as_ptr().read();
+
             *target_child.gsbase_mut() = (*target_exchange).target_gsbase;
             *target_child.rdi_mut() = Gpr::address(target_exchange.expose_provenance());
             *target_child.rip_mut() = Gpr::address((child_entry as *const ()).addr());
             *target_child.rsp_mut() = (*target_exchange).target_stack_pointer;
+
             let target_destination = (*target_exchange).target_child.as_ptr();
+
             target_destination.write(target_child);
             Context::switch(target_discard.as_mut_ptr(), target_destination);
         }
@@ -1098,11 +1112,11 @@ mod tests {
         let mut target_parent = mem::MaybeUninit::<Context>::uninit();
         let mut target_child = mem::MaybeUninit::<Context>::uninit();
         let mut target_stack = Box::new([0_u8; 64 * 1024]);
-        let target_stack_start = target_stack.as_mut_ptr().expose_provenance();
-        let target_stack_end = target_stack_start + target_stack.len();
 
-        // NOTE: A SysV64 function enters one word below a 16-byte stack boundary.
-        let target_stack_pointer = (target_stack_end & !15) - mem::size_of::<usize>();
+        let target_stack_start = target_stack.as_ptr().addr();
+        let target_stack_end = target_stack_start + target_stack.len();
+        let target_stack_pointer = Entry::pointer(target_stack.as_mut_slice()).expect("a SysV64 entry slot");
+
         // SAFETY: The test target enables `FSGSBASE`.
         let (target_fsbase, target_gsbase, target_capture) =
             unsafe { (Base::new(rdfsbase()), Base::new(rdgsbase()), Context::capture()) };
@@ -1112,14 +1126,15 @@ mod tests {
         let mut target_exchange = Exchange {
             target_parent: NonNull::from(&mut target_parent).cast(),
             target_child: NonNull::from(&mut target_child).cast(),
-            target_stack_pointer: Gpr::address(target_stack_pointer),
+            target_stack_pointer,
             target_gsbase: Base::new(target_stack_start as u64),
             target_visit: 0,
             target_observed_gsbase: target_gsbase,
         };
 
-        // SAFETY: The context storage and exchange stay live until both round trips finish.
-        // The callback creates the child on its own stack and releases no owned resources.
+        // SAFETY: The context storage and exchange stay live until both round trips finish. The
+        // child's stack is private and has space for the non-recursive test. The callback has no
+        // resources requiring cleanup.
         unsafe {
             Context::save(
                 target_exchange.target_parent,
@@ -1132,7 +1147,7 @@ mod tests {
             assert_eq!(target_exchange.target_visit, target_visit);
             assert_eq!(target_exchange.target_observed_gsbase, target_exchange.target_gsbase);
 
-            // SAFETY: The child yielded after saving its image. `save` initialized the parent.
+            // SAFETY: The child yielded after saving its context. `save` initialized the parent.
             let (target_parent, target_child, target_observed_gsbase) = unsafe {
                 (
                     target_parent.assume_init_ref(),
@@ -1145,13 +1160,14 @@ mod tests {
             assert_eq!(target_parent.gsbase(), &target_gsbase);
             assert_eq!(target_child.fsbase(), &target_fsbase);
             assert_eq!(target_child.gsbase(), &target_exchange.target_gsbase);
+
             assert!(
                 (target_stack_start..target_stack_end).contains(&(target_child.rsp().unwrap() as usize)),
                 "the child must yield from its own stack"
             );
 
             if target_visit == 1 {
-                // SAFETY: Both images are initialized and the child's suspended call is live.
+                // SAFETY: Both contexts are initialized and the child's suspended call is live.
                 unsafe {
                     Context::switch(
                         target_exchange.target_parent.as_ptr(),

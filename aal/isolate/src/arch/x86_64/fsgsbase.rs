@@ -91,6 +91,7 @@ alternative::template! {
     /// Both streams preserve the stack and the remaining registers.
     macro forward {
         Stream::Default => {
+            // TODO: YHWH told me that we'd better implement a variant for the new `MSR_IMM` extension.
             "movl ${MSR_IA32_FS_BASE}, %ecx",
             "rdmsr",
             "shlq $32, %rdx",
@@ -122,7 +123,7 @@ unsafe impl Jumpout<{ Capture::ID }> for Capture {
     }
 }
 
-// SAFETY: The template emits the extended record and both resident read streams.
+// SAFETY: The extended record names the two read streams emitted by the template.
 unsafe impl Alternative<{ Capture::ID }> for Capture {}
 
 // SAFETY: The read streams preserve the context pointer and share the save continuation.
@@ -134,7 +135,7 @@ unsafe impl Jumpout<{ Save::ID }> for Save {
     }
 }
 
-// SAFETY: The template emits the extended record and both resident read streams.
+// SAFETY: The extended record names the two read streams emitted by the template.
 unsafe impl Alternative<{ Save::ID }> for Save {}
 
 // SAFETY: The read streams preserve both context pointers and share the switch continuation.
@@ -146,7 +147,7 @@ unsafe impl Jumpout<{ Switch::ID }> for Switch {
     }
 }
 
-// SAFETY: The template emits the extended record and both resident read streams.
+// SAFETY: The extended record names the two read streams emitted by the template.
 unsafe impl Alternative<{ Switch::ID }> for Switch {}
 
 // SAFETY: Both streams write the canonical bases in `RDI` and `RSI`, then jump back to switch.
@@ -158,6 +159,7 @@ unsafe impl Jumpout<{ Restore::ID }> for Restore {
         alternative::template! {
             match Self::ID {
                 Stream::Default => {
+                    // TODO: YHWH told me that we'd better implement a variant for the new `MSR_IMM` extension (need also check for `WRMSRNS` support)
                     "movl ${MSR_IA32_FS_BASE}, %ecx",
                     "movq %rdi, %rax",
                     "movq %rdi, %rdx",
@@ -182,7 +184,7 @@ unsafe impl Jumpout<{ Restore::ID }> for Restore {
     }
 }
 
-// SAFETY: The template emits the extended record and both resident write streams.
+// SAFETY: The extended record names the two write streams emitted by the template.
 unsafe impl Alternative<{ Restore::ID }> for Restore {}
 
 /// Select the `FSGSBASE` streams for reading and writing the FS and GS bases.
