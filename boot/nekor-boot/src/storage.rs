@@ -8,7 +8,7 @@ use core::{
 
 use nekor_bitwise::prelude::Le;
 
-use crate::protocol::{BootRequest, Slug};
+use crate::protocol::{BootRequest, BootResponse, Slug};
 
 /// The head structure of a request-response structure.
 #[repr(transparent)]
@@ -24,17 +24,17 @@ where
     /// Construct a [`Head`] for the target bootloader request `R`.
     #[inline]
     #[must_use]
-    pub const fn new() -> Self {
+    #[doc(alias = "new")]
+    pub const fn request() -> Self {
         Self(RawHead::request::<R>(), marker::PhantomData::<R>)
     }
-}
 
-impl<R> Default for Head<R>
-where
-    R: BootRequest,
-{
-    fn default() -> Self {
-        Self::new()
+    /// Construct a [`Head`] for the target bootloader request `R`.
+    #[inline]
+    #[must_use]
+    #[doc(alias = "new")]
+    pub const fn response() -> Self {
+        Self(RawHead::response::<R>(), marker::PhantomData::<R>)
     }
 }
 
@@ -63,6 +63,20 @@ impl RawHead {
         R: BootRequest,
     {
         let slug_id = R::ID;
+
+        let block_size = Le::<u64>::new(mem::size_of::<Block<R>>() as u64);
+
+        Self { slug_id, block_size }
+    }
+
+    /// Construct a [`RawHead`] for the target bootloader response `R`.
+    #[inline]
+    #[must_use]
+    pub const fn response<R>() -> Self
+    where
+        R: BootRequest,
+    {
+        let slug_id = <R::Response as BootResponse>::ID;
 
         let block_size = Le::<u64>::new(mem::size_of::<Block<R>>() as u64);
 
@@ -98,7 +112,6 @@ where
 /// A storage union type for the request and response structures of a bootloader
 /// Request-Response block.
 #[repr(C)]
-// NOTE(invariant): None.
 pub union Storage<R>
 where
     R: BootRequest,
@@ -139,9 +152,13 @@ where
     #[inline]
     #[must_use = "this request is useless if not embedded into the appropiate program section"]
     pub const fn request(target_value: R) -> Self {
+        let block_head = Head::<R>::request();
+
+        let block_storage = UnsafeCell::new(Storage::<R>::request(target_value));
+
         Self {
-            block_head: Head::<R>::new(),
-            block_storage: UnsafeCell::new(Storage::<R>::request(target_value)),
+            block_head,
+            block_storage,
         }
     }
 
@@ -149,9 +166,13 @@ where
     #[inline]
     #[must_use = "this response is useless if not embedded into the appropiate program section"]
     pub const fn reponse(target_value: R::Response) -> Self {
+        let block_head = Head::<R>::response();
+
+        let block_storage = UnsafeCell::new(Storage::<R>::response(target_value));
+
         Self {
-            block_head: Head::<R>::new(),
-            block_storage: UnsafeCell::new(Storage::<R>::response(target_value)),
+            block_head,
+            block_storage,
         }
     }
 }
