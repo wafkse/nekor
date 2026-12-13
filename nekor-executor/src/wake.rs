@@ -5,8 +5,8 @@
 //! - A *wake source* is an external trigger that can make one or more tasks runnable.
 //! - A *wake sink* is the task affected by a wake source.
 //! - A *sleeper* is a task with an active registration in a wake source.
-//! - A *wake target* is a static data pointer admitted to a supported wake class paired with one of
-//!   the executor's supported wake classes.
+//! - A *wake target* pairs a static data pointer with its wake class, which selects the callback
+//!   table used to notify the task.
 //!
 //! # Executor assumptions
 //!
@@ -27,9 +27,10 @@
 //!
 //! # Multi-sleeper lists
 //!
-//! [`WakeList`] is an append-only intrusive list of [`WakeNode`] values. Each
-//! node has permanent static membership and one atomic wake slot. Immutable
-//! topology avoids physical removal, memory reclamation, and list ABA.
+//! [`WakeList`] is a circular intrusive list of pinned [`WakeNode`] values.
+//! Each node has one atomic wake slot. Physical removal detaches the chain,
+//! drains walkers, and reinserts survivors. A second drain and notification
+//! replay account for wake passes that may have missed those survivors.
 //!
 //! # Interrupt safety
 //!
@@ -37,8 +38,9 @@
 //! waits on list state owned by an interrupted execution context. Supported
 //! wake classes must be safe for concurrent and interrupt-context invocation.
 //! Hardware atomics and callbacks may still have target-dependent latency.
-//! Wake-all remains linear in the number of permanently linked nodes, so users
-//! must bound list length where interrupt latency matters.
+//! Each traversal attempt is linear in its captured chain. Retirement can
+//! cause a fresh attempt. Physical removal requires an execution context
+//! that permits outstanding list operations to finish.
 //!
 //! [`WakeList`]: list::WakeList
 //! [`WakeNode`]: list::WakeNode
@@ -453,18 +455,22 @@ impl AtomicWaker {
     #[inline]
     #[must_use]
     pub fn wake(&self) -> bool {
+        self.claim().is_some_and(WakeTarget::wake_by_ref)
+    }
+
+    /// Claims the target for delivery independently of this slot's lifetime.
+    #[inline]
+    fn claim(&self) -> Option<WakeTarget> {
         let Self(target_slot) = self;
 
         let claimed_target = target_slot.swap(ptr::null_mut(), Ordering::SeqCst);
+        let claimed_target = NonNull::new(claimed_target)?;
 
-        match NonNull::new(claimed_target) {
-            Some(claimed_target) => {
-                // SAFETY: Only pointers lowered from valid `WakeTarget` values are stored
-                // in this slot, and the atomic exchange preserves their provenance.
-                unsafe { WakeTarget::from_raw(claimed_target) }.wake_by_ref()
-            },
-            None => false,
-        }
+        // SAFETY:
+        //
+        // * Only pointers lowered from valid wake targets enter the slot. The exchange preserves
+        //   their provenance.
+        Some(unsafe { WakeTarget::from_raw(claimed_target) })
     }
 }
 
