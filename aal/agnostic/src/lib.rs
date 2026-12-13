@@ -21,6 +21,8 @@ pub mod cache;
 
 pub mod inline_vec;
 
+pub mod alignment;
+
 pub mod prelude {
     //! A prelude module for the `nekor-aal-agnostic` crate.
     //!
