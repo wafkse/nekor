@@ -35,7 +35,7 @@ enumerate![
         /// I/O privilege level zero.
         Ring0 = 0,
 
-        /// I/O privilege level 1.
+        /// I/O privilege level one.
         Ring1,
 
         /// I/O privilege level two.

@@ -18,10 +18,10 @@ pub type StiExponent<'a> = Field<'a, 0, 14, u16>;
 /// The sign bit in the upper register portion.
 pub type StiSign<'a> = Bit<'a, u16, 15>;
 
-/// Mutable counterpart of [`Exponent`].
+/// The mutable counterpart of [`StiExponent`].
 pub type StiExponentMut<'a> = <StiExponent<'a> as Counterpart>::Mut;
 
-/// Mutable counterpart of [`Sign`].
+/// The mutable counterpart of [`StiSign`].
 pub type StiSignMut<'a> = <StiSign<'a> as Counterpart>::Mut;
 
 /// An 80-bit x87 register image with byte alignment and no save-slot padding.

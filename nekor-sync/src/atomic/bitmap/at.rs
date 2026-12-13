@@ -32,7 +32,7 @@ use crate::atomic::bitmap::mode::{InMode, Mode};
 ///
 /// [`AtomicBitmap`]: crate::atomic::bitmap::AtomicBitmap
 /// [`Cooperative`]: super::mode::cooperative::Cooperative
-/// [`Exclusive`]: super::mode::cooperative::Exclusive
+/// [`Exclusive`]: super::mode::exclusive::Exclusive
 #[derive(Debug, Copy, Clone)]
 // NOTE(invariant): The stored bit index is in bounds for the referenced `usize` bitmap.
 pub struct At<'a>(
