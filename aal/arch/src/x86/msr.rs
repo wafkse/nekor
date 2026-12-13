@@ -225,7 +225,6 @@ mod detail {
                         #[$target_meta]
                     )*
                     #[repr(transparent)]
-                    // NOTE(invariant): None.
                     $target_vis struct $target_name(u64);
 
                     impl $target_name {
@@ -313,8 +312,7 @@ mod tests {
     };
 
     /// The platform may attach MSR authorization to an existing execution owner.
-    // NOTE(invariant): None.
-    struct Scope<'scope>(&'scope Cpl<0, ()>);
+    struct Scope<'scope>(pub &'scope Cpl<0, ()>);
 
     // SAFETY: The scope borrows the same CPL0 token accepted by the EFER access contract.
     // Its lifetime cannot outlive that token's execution scope.
@@ -328,6 +326,7 @@ mod tests {
         let _: fn((&Cpl<0, ()>, &FredCapability)) -> MsrFredConfig = |proof| msr::read::<MsrFredConfig>(proof);
         let _: fn(&Scope<'_>) = |scope| {
             let Scope(privilege) = scope;
+
             let _: &Cpl<0, ()> = privilege;
         };
         let _: fn(&Scope<'_>) -> MsrEfer = |proof| msr::read::<MsrEfer>(proof);

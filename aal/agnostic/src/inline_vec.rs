@@ -159,8 +159,7 @@ mod tests {
     use crate::inline_vec::InlineVec;
 
     /// Count destruction of values whose ownership moves through the initialized prefix.
-    // NOTE(invariant): None.
-    struct Counted<'counter>(&'counter Cell<usize>);
+    struct Counted<'counter>(pub &'counter Cell<usize>);
 
     impl Drop for Counted<'_> {
         fn drop(&mut self) {
@@ -221,13 +220,12 @@ mod tests {
     }
 
     /// Count every destruction while one element interrupts a clear through unwinding.
-    // NOTE(invariant): None.
     struct Panicking<'counter> {
         /// Shared number of elements destroyed.
-        counter: &'counter Cell<usize>,
+        pub counter: &'counter Cell<usize>,
 
         /// Whether this element's destructor panics.
-        panics: bool,
+        pub panics: bool,
     }
 
     impl Drop for Panicking<'_> {

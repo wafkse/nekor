@@ -49,6 +49,7 @@ impl AtomicSequence {
     #[inline]
     pub fn advance(&self) {
         let Self(target_state) = self;
+
         let target_guard = target_state.access();
 
         target_guard.fetch_add(1, SeqCst);

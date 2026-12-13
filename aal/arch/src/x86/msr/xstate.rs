@@ -20,7 +20,6 @@ mod detail {
                     #[$target_meta]
                 )*
                 #[repr(transparent)]
-                // NOTE(invariant): None.
                 $target_vis struct $target_name(XstateComponentBitmap);
 
                 impl $target_name {
